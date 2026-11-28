@@ -3,7 +3,23 @@ import { idbGet, idbSet, LOCAL_STORAGE_KEY_MAP, safeLocalStorageSet } from './st
 
 export type CustomerDbSource = 'server-json-db' | 'netlify-blobs' | 'local-offline';
 
-const API_BASE = '/api/customers';
+// The customers database lives in Netlify Blobs (netlify/functions/customers.mts).
+// - On localhost the Vite dev middleware serves /api/customers from data/customers.json.
+// - On Netlify itself the /api/customers redirect points at the function.
+// - On any other host (e.g. Vercel) we call the Netlify function cross-origin so
+//   every device shares the same customers list.
+const NETLIFY_CUSTOMERS_ENDPOINT = 'https://top-laptop-dz-store.netlify.app/.netlify/functions/customers';
+
+function resolveApiBase(): string {
+  if (typeof window === 'undefined') return '/api/customers';
+  const host = window.location.hostname;
+  if (host === 'localhost' || host === '127.0.0.1' || /^192\.168\./.test(host) || host.endsWith('.netlify.app')) {
+    return '/api/customers';
+  }
+  return NETLIFY_CUSTOMERS_ENDPOINT;
+}
+
+const API_BASE = resolveApiBase();
 
 export function validateCustomerRecord(input: Partial<CustomerRecord>): string[] {
   const errors: string[] = [];
