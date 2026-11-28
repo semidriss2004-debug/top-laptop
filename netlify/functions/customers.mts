@@ -26,8 +26,28 @@ interface CustomerLike {
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Accept, Cache-Control",
+  "Access-Control-Allow-Headers": "Content-Type, Accept, Cache-Control, X-Store-Key",
 };
+
+const BOOTSTRAP_ADMIN_KEY = "toplaptop2026";
+
+/** Same rule as store-data: X-Store-Key must equal an active employee passcode. */
+async function isAuthorized(req: Request, store: ReturnType<typeof getStore>): Promise<boolean> {
+  const key = (req.headers.get("x-store-key") || "").trim();
+  if (!key) return false;
+  const raw = await store.get("employees", { type: "json", consistency: "strong" });
+  const employees =
+    raw && typeof raw === "object" && "value" in (raw as Record<string, unknown>)
+      ? (raw as { value: unknown }).value
+      : raw;
+  if (!Array.isArray(employees) || employees.length === 0) {
+    return key === BOOTSTRAP_ADMIN_KEY;
+  }
+  return employees.some(
+    (e: { isActive?: boolean; passcode?: string }) =>
+      e && e.isActive !== false && typeof e.passcode === "string" && e.passcode === key
+  );
+}
 
 function jsonResponse(status: number, body: unknown) {
   return new Response(JSON.stringify(body), {
@@ -82,6 +102,9 @@ export default async (req: Request, _context: Context) => {
 
   try {
     const store = getStore({ name: STORE_NAME, consistency: "strong" });
+    if (!(await isAuthorized(req, store))) {
+      return jsonResponse(401, { ok: false, error: "Unauthorized: valid employee passcode required" });
+    }
     const url = new URL(req.url);
     const parts = url.pathname.split("/").filter(Boolean);
     const lastSeg = parts[parts.length - 1];

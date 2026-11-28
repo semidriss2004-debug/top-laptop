@@ -31,6 +31,9 @@ import {
   idbGet,
   idbSet,
   safeLocalStorageSet,
+  setCloudAuthKey,
+  verifyCloudPasscode,
+  setOnCloudUnauthorized,
 } from '../services/storage';
 import {
   isLegacyDemoPhone,
@@ -142,7 +145,7 @@ interface StoreContextType {
   
   // Auth & RBAC
   hasPermission: (permission: EmployeePermission) => boolean;
-  loginEmployee: (passcode: string) => Employee | null;
+  loginEmployee: (passcode: string) => Promise<Employee | null>;
   logoutEmployee: () => void;
   
   // Products & Profit CRUD
@@ -697,6 +700,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [employees, currentEmployee]);
 
+  // Clear stale session automatically if cloud rejects stored passcode
+  useEffect(() => {
+    setOnCloudUnauthorized(() => {
+      setCurrentEmployee(null);
+      localStorage.removeItem('top_laptop_current_employee');
+    });
+    return () => setOnCloudUnauthorized(null);
+  }, []);
+
   // RBAC Permission Checker
   const hasPermission = (permission: EmployeePermission): boolean => {
     if (!currentEmployee) return false;
@@ -704,13 +716,33 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return currentEmployee.customPermissions?.includes(permission) || false;
   };
 
-  const loginEmployee = (passcode: string): Employee | null => {
-    const found = employees.find(e => e.isActive && (e.passcode === passcode || (e.role === 'SUPER_ADMIN' && passcode === 'toplaptop2026')));
+  const loginEmployee = async (passcode: string): Promise<Employee | null> => {
+    const trimmed = passcode.trim();
+    if (!trimmed) return null;
+
+    const cloudCheck = await verifyCloudPasscode(trimmed);
+    if (cloudCheck.status === 'unauthorized') {
+      return null;
+    }
+
+    let candidateList = employees;
+    if (cloudCheck.status === 'authorized' && cloudCheck.employees.length > 0) {
+      const { employees: migrated } = migrateEmployeesDocPermissions(cloudCheck.employees);
+      candidateList = migrated;
+      setEmployees(migrated);
+      safeLocalStorageSet('top_laptop_employees', migrated);
+      idbSet('employees', migrated);
+    }
+
+    const found = candidateList.find(e => e.isActive && e.passcode === trimmed);
     if (found) {
+      setCloudAuthKey(trimmed);
       const updated = { ...found, lastLoginAt: new Date().toISOString() };
       setCurrentEmployee(updated);
       safeLocalStorageSet('top_laptop_current_employee', updated);
       logActivity('LOGIN', `Connexion de l'employé ${found.name} (${found.role})`);
+      refreshFromCloud().catch(() => {});
+      refreshCustomersFromDb().catch(() => {});
       return updated;
     }
     return null;
@@ -720,6 +752,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (currentEmployee) {
       logActivity('LOGOUT', `Déconnexion de l'employé ${currentEmployee.name}`);
     }
+    setCloudAuthKey(null);
     setCurrentEmployee(null);
     localStorage.removeItem('top_laptop_current_employee');
   };
@@ -943,23 +976,40 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       createdAt: new Date().toISOString()
     };
 
-    // Deduct stock and record stock movement for all ordered items
-    itemsWithSnapshot.forEach(orderItem => {
-      recordStockMovement(
-        orderItem.productId,
-        'out_sale',
-        -orderItem.quantity,
-        `Commande ${orderId}`,
-        orderId
+    // Deduct stock: if an employee is logged in, record full movement; for public checkout, update local UI state while appendOrderToCloud deducts stock server-side
+    if (currentEmployee) {
+      itemsWithSnapshot.forEach(orderItem => {
+        recordStockMovement(
+          orderItem.productId,
+          'out_sale',
+          -orderItem.quantity,
+          `Commande ${orderId}`,
+          orderId
+        );
+      });
+    } else {
+      setProducts(prev =>
+        prev.map(p => {
+          const ordered = itemsWithSnapshot.find(i => i.productId === p.id);
+          if (!ordered) return p;
+          const newStock = Math.max(0, p.stock - ordered.quantity);
+          return {
+            ...p,
+            stock: newStock,
+            status: (newStock === 0 ? 'out_of_stock' : p.status) as Product['status'],
+          };
+        })
       );
-    });
+    }
 
     const nextOrders = mergeOrdersById(orders, [newOrder]);
     setOrders(nextOrders);
     const syncedOrders = await appendOrderToCloud(newOrder, nextOrders);
     setOrders(syncedOrders);
 
-    logActivity('ORDER_STATUS_UPDATE', `Nouvelle commande enregistrée ${orderId} (${orderData.customerName})`, orderId);
+    if (currentEmployee) {
+      logActivity('ORDER_STATUS_UPDATE', `Nouvelle commande enregistrée ${orderId} (${orderData.customerName})`, orderId);
+    }
     return newOrder;
   };
 

@@ -9,6 +9,124 @@ const IDB_STORE = 'keyval';
 export const CLOUD_ENDPOINT = 'https://top-laptop-dz-store.netlify.app/.netlify/functions/store-data';
 const TIMESTAMPS_LS_KEY = 'top_laptop_timestamps_v1';
 const DIRTY_KEYS_LS_KEY = 'top_laptop_dirty_keys_v1';
+const AUTH_KEY_LS = 'top_laptop_auth_key';
+
+let onUnauthorizedCallback: (() => void) | null = null;
+
+export function setOnCloudUnauthorized(cb: (() => void) | null): void {
+  onUnauthorizedCallback = cb;
+}
+
+export function getCloudAuthKey(): string {
+  try {
+    const explicit = localStorage.getItem(AUTH_KEY_LS);
+    if (explicit && explicit.trim()) return explicit.trim();
+    const savedEmp = localStorage.getItem('top_laptop_current_employee');
+    if (savedEmp) {
+      const parsed = JSON.parse(savedEmp);
+      if (parsed && typeof parsed.passcode === 'string' && parsed.passcode.trim()) {
+        return parsed.passcode.trim();
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return '';
+}
+
+export function setCloudAuthKey(passcode: string | null): void {
+  try {
+    if (passcode && passcode.trim()) {
+      localStorage.setItem(AUTH_KEY_LS, passcode.trim());
+    } else {
+      localStorage.removeItem(AUTH_KEY_LS);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getCloudAuthHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const key = getCloudAuthKey();
+  return key ? { ...extra, 'X-Store-Key': key } : { ...extra };
+}
+
+function syncAuthKeyFromEmployees(employeesVal: unknown): void {
+  try {
+    if (!Array.isArray(employeesVal)) return;
+    const savedEmp = localStorage.getItem('top_laptop_current_employee');
+    if (!savedEmp) return;
+    const parsed = JSON.parse(savedEmp);
+    if (!parsed?.id) return;
+    const match = employeesVal.find((e: any) => e && e.id === parsed.id);
+    if (match && typeof match.passcode === 'string' && match.passcode.trim()) {
+      setCloudAuthKey(match.passcode.trim());
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export async function verifyCloudPasscode(
+  passcode: string
+): Promise<{ status: 'authorized'; employees: any[] } | { status: 'unauthorized' } | { status: 'unreachable' }> {
+  const trimmed = passcode.trim();
+  if (!trimmed) return { status: 'unauthorized' };
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    const res = await fetch(CLOUD_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'X-Store-Key': trimmed,
+      },
+      body: JSON.stringify({ action: 'verifyKey' }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (res.status === 401 || res.status === 403) {
+      return { status: 'unauthorized' };
+    }
+    if (res.ok) {
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        const payload = await res.json();
+        if (payload && payload.ok) {
+          return {
+            status: 'authorized',
+            employees: Array.isArray(payload.employees) ? payload.employees : [],
+          };
+        }
+      }
+    }
+  } catch {
+    // Offline or unreachable
+  }
+  return { status: 'unreachable' };
+}
+
+export async function trackOrderFromCloud(code: string, phone: string): Promise<any | null> {
+  try {
+    const params = new URLSearchParams({ trackOrder: code.trim() });
+    if (phone.trim()) params.set('phone', phone.trim());
+    const res = await fetch(`${CLOUD_ENDPOINT}?${params.toString()}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    });
+    if (res.ok) {
+      const payload = await res.json();
+      if (payload && payload.ok && payload.order) {
+        return payload.order;
+      }
+    }
+  } catch {
+    // ignore offline
+  }
+  return null;
+}
 
 export type StoreKey =
   | 'products'
@@ -244,11 +362,12 @@ export function fetchAllCloudAndLocalState(force = false): Promise<Partial<Recor
 
     // 2. Fetch from Netlify Cloud Blobs
     try {
+      const sentKey = getCloudAuthKey();
       const res = await fetch(`${CLOUD_ENDPOINT}?t=${Date.now()}`, {
         method: 'GET',
-        headers: {
+        headers: getCloudAuthHeaders({
           Accept: 'application/json',
-        },
+        }),
         cache: 'no-store',
       });
 
@@ -257,6 +376,12 @@ export function fetchAllCloudAndLocalState(force = false): Promise<Partial<Recor
         if (contentType.includes('application/json')) {
           const payload = await res.json();
           if (payload && payload.ok && payload.data && typeof payload.data === 'object') {
+            if (sentKey && payload.authorized === false) {
+              setCloudAuthKey(null);
+              onUnauthorizedCallback?.();
+            }
+            const isAuthorizedSession =
+              payload.authorized === true || (payload.authorized === undefined && Boolean(sentKey));
             const cloudData = payload.data as Partial<
               Record<StoreKey, { updatedAt?: number; value?: any } | any>
             >;
@@ -277,7 +402,7 @@ export function fetchAllCloudAndLocalState(force = false): Promise<Partial<Recor
                   : cloudEntry;
 
               const localTs = effectiveLocalTs[k] || 0;
-              const dirtyTs = getDirtyKeys()[k] || 0;
+              const dirtyTs = isAuthorizedSession ? getDirtyKeys()[k] || 0 : 0;
 
               // If local device has unsynced edits (`dirtyTs > 0`), NEVER let Cloud overwrite them on refresh!
               if (dirtyTs > 0 && result[k] !== undefined) {
@@ -290,6 +415,9 @@ export function fetchAllCloudAndLocalState(force = false): Promise<Partial<Recor
 
               // Special handling for `orders`: ALWAYS merge local and cloud orders by ID so no order from any phone/PC is ever lost!
               if (k === 'orders') {
+                if (!hasCloud && !isAuthorizedSession) {
+                  continue;
+                }
                 const localOrders = Array.isArray(result.orders) ? result.orders : [];
                 const remoteOrders = Array.isArray(cloudVal) ? cloudVal : [];
                 const mergedOrders = mergeOrdersById(remoteOrders, localOrders);
@@ -301,7 +429,7 @@ export function fetchAllCloudAndLocalState(force = false): Promise<Partial<Recor
                 await idbSet('orders', mergedOrders);
                 safeLocalStorageSet(LOCAL_STORAGE_KEY_MAP.orders, mergedOrders);
 
-                if (!hasCloud || mergedOrders.length > remoteOrders.length) {
+                if (isAuthorizedSession && (!hasCloud || mergedOrders.length > remoteOrders.length)) {
                   newerLocalToPush.orders = { updatedAt: maxTs, value: mergedOrders };
                 }
                 continue;
@@ -309,6 +437,9 @@ export function fetchAllCloudAndLocalState(force = false): Promise<Partial<Recor
 
               // Merge commercialDocuments by ID using updatedAt/createdAt so no issued document or receipt is lost
               if (k === 'commercialDocuments') {
+                if (!hasCloud && !isAuthorizedSession) {
+                  continue;
+                }
                 const localDocs = Array.isArray(result.commercialDocuments) ? result.commercialDocuments : [];
                 const remoteDocs = Array.isArray(cloudVal) ? cloudVal : [];
                 const mergedDocs = mergeOrdersById(remoteDocs, localDocs);
@@ -320,7 +451,7 @@ export function fetchAllCloudAndLocalState(force = false): Promise<Partial<Recor
                 await idbSet('commercialDocuments', mergedDocs);
                 safeLocalStorageSet(LOCAL_STORAGE_KEY_MAP.commercialDocuments, mergedDocs);
 
-                if (!hasCloud || mergedDocs.length > remoteDocs.length) {
+                if (isAuthorizedSession && (!hasCloud || mergedDocs.length > remoteDocs.length)) {
                   newerLocalToPush.commercialDocuments = { updatedAt: maxTs, value: mergedDocs };
                 }
                 continue;
@@ -333,7 +464,10 @@ export function fetchAllCloudAndLocalState(force = false): Promise<Partial<Recor
                 idbTimestamps[k] = cloudTs;
                 await idbSet(k, cloudVal);
                 safeLocalStorageSet(LOCAL_STORAGE_KEY_MAP[k], cloudVal);
-              } else if (result[k] !== undefined && (localTs > cloudTs || !hasCloud)) {
+                if (k === 'employees' && isAuthorizedSession) {
+                  syncAuthKeyFromEmployees(cloudVal);
+                }
+              } else if (isAuthorizedSession && result[k] !== undefined && (localTs > cloudTs || !hasCloud)) {
                 // Local device has saved edits newer than Cloud OR Cloud is still empty -> push Local to Cloud
                 const pushTs = localTs > 0 ? localTs : Date.now();
                 setLocalTimestamp(k, pushTs);
@@ -344,15 +478,18 @@ export function fetchAllCloudAndLocalState(force = false): Promise<Partial<Recor
 
             await idbSet('_timestamps', idbTimestamps);
 
-            if (Object.keys(newerLocalToPush).length > 0) {
+            if (isAuthorizedSession && Object.keys(newerLocalToPush).length > 0) {
               const pushRes = await fetch(CLOUD_ENDPOINT, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: getCloudAuthHeaders({ 'Content-Type': 'application/json' }),
                 body: JSON.stringify({ batch: newerLocalToPush }),
               }).catch(() => null);
               if (pushRes && pushRes.ok) {
                 for (const [k, item] of Object.entries(newerLocalToPush)) {
                   clearKeyDirtyIfUnchanged(k as StoreKey, item.updatedAt);
+                  if (k === 'employees') {
+                    syncAuthKeyFromEmployees(item.value);
+                  }
                 }
               }
             }
@@ -378,29 +515,40 @@ const pendingCloudTimers: Partial<Record<StoreKey, ReturnType<typeof setTimeout>
 export function persistStoreKey<T>(key: StoreKey, value: T, immediateCloud = false): void {
   const lsKey = LOCAL_STORAGE_KEY_MAP[key];
   const updatedAt = Date.now();
+  const authKey = getCloudAuthKey();
 
-  // 1. Save timestamp, dirty flag & value to LocalStorage synchronously so page Refresh never loses edits
+  // 1. Save value locally so page Refresh never loses edits
+  safeLocalStorageSet(lsKey, value);
+  idbSet(key, value);
+
+  if (!authKey) {
+    return;
+  }
+
   setLocalTimestamp(key, updatedAt);
   markKeyDirty(key, updatedAt);
-  safeLocalStorageSet(lsKey, value);
-
-  // 2. Save value & timestamp to IndexedDB (unlimited storage)
-  idbSet(key, value);
   idbGet<Partial<Record<StoreKey, number>>>('_timestamps').then((existing) => {
     const nextTs = { ...(existing || {}), [key]: updatedAt };
     idbSet('_timestamps', nextTs);
   });
 
-  // 3. Save to Netlify Cloud Blobs and clear dirty flag ONLY on confirmed server ack
+  // 3. Save to Netlify Cloud Blobs with captured employee passcode and clear dirty flag ONLY on confirmed server ack
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Store-Key': authKey,
+  };
   const sendToCloud = () => {
     fetch(CLOUD_ENDPOINT, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ key, value, updatedAt }),
     })
       .then((res) => {
         if (res.ok) {
           clearKeyDirtyIfUnchanged(key, updatedAt);
+          if (key === 'employees') {
+            syncAuthKeyFromEmployees(value);
+          }
         }
       })
       .catch(() => {});
@@ -423,12 +571,17 @@ export async function persistStoreKeyWithAck<T>(
 ): Promise<{ savedLocal: boolean; syncedCloud: boolean }> {
   const lsKey = LOCAL_STORAGE_KEY_MAP[key];
   const updatedAt = Date.now();
+  const authKey = getCloudAuthKey();
+
+  safeLocalStorageSet(lsKey, value);
+  await idbSet(key, value);
+
+  if (!authKey) {
+    return { savedLocal: true, syncedCloud: false };
+  }
 
   setLocalTimestamp(key, updatedAt);
   markKeyDirty(key, updatedAt);
-  safeLocalStorageSet(lsKey, value);
-
-  await idbSet(key, value);
   const existing = await idbGet<Partial<Record<StoreKey, number>>>('_timestamps');
   await idbSet('_timestamps', { ...(existing || {}), [key]: updatedAt });
 
@@ -437,13 +590,16 @@ export async function persistStoreKeyWithAck<T>(
     const timer = setTimeout(() => controller.abort(), 5000);
     const res = await fetch(CLOUD_ENDPOINT, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Store-Key': authKey },
       body: JSON.stringify({ key, value, updatedAt }),
       signal: controller.signal,
     });
     clearTimeout(timer);
     if (res.ok) {
       clearKeyDirtyIfUnchanged(key, updatedAt);
+      if (key === 'employees') {
+        syncAuthKeyFromEmployees(value);
+      }
       return { savedLocal: true, syncedCloud: true };
     }
   } catch {
@@ -464,19 +620,21 @@ export async function appendOrderToCloud<T extends { id: string }>(
   const updatedAt = Date.now();
   const mergedLocal = mergeOrdersById(currentLocalOrders, [newOrder]);
 
-  setLocalTimestamp('orders', updatedAt);
   safeLocalStorageSet(LOCAL_STORAGE_KEY_MAP.orders, mergedLocal);
   await idbSet('orders', mergedLocal);
-  idbGet<Partial<Record<StoreKey, number>>>('_timestamps').then((existing) => {
-    idbSet('_timestamps', { ...(existing || {}), orders: updatedAt });
-  });
+  if (getCloudAuthKey()) {
+    setLocalTimestamp('orders', updatedAt);
+    idbGet<Partial<Record<StoreKey, number>>>('_timestamps').then((existing) => {
+      idbSet('_timestamps', { ...(existing || {}), orders: updatedAt });
+    });
+  }
 
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 5000);
     const res = await fetch(CLOUD_ENDPOINT, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getCloudAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ action: 'appendOrder', order: newOrder, updatedAt }),
       signal: controller.signal,
     });
@@ -492,8 +650,10 @@ export async function appendOrderToCloud<T extends { id: string }>(
       }
     }
   } catch {
-    // Fallback: background persistStoreKey if offline or slow network
-    persistStoreKey('orders', mergedLocal, true);
+    // Fallback: background persistStoreKey if authenticated and offline/slow network
+    if (getCloudAuthKey()) {
+      persistStoreKey('orders', mergedLocal, true);
+    }
   }
 
   return mergedLocal;
@@ -501,16 +661,23 @@ export async function appendOrderToCloud<T extends { id: string }>(
 
 export function persistStoreBatch(batch: Partial<Record<StoreKey, any>>): void {
   const updatedAt = Date.now();
+  const authKey = getCloudAuthKey();
   const envelopeBatch: Record<string, { updatedAt: number; value: any }> = {};
 
   for (const [k, v] of Object.entries(batch) as [StoreKey, any][]) {
     if (v !== undefined) {
-      setLocalTimestamp(k, updatedAt);
-      markKeyDirty(k, updatedAt);
       safeLocalStorageSet(LOCAL_STORAGE_KEY_MAP[k], v);
       idbSet(k, v);
-      envelopeBatch[k] = { updatedAt, value: v };
+      if (authKey) {
+        setLocalTimestamp(k, updatedAt);
+        markKeyDirty(k, updatedAt);
+        envelopeBatch[k] = { updatedAt, value: v };
+      }
     }
+  }
+
+  if (!authKey) {
+    return;
   }
 
   idbGet<Partial<Record<StoreKey, number>>>('_timestamps').then((existing) => {
@@ -523,13 +690,16 @@ export function persistStoreBatch(batch: Partial<Record<StoreKey, any>>): void {
 
   fetch(CLOUD_ENDPOINT, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Store-Key': authKey },
     body: JSON.stringify({ batch: envelopeBatch }),
   })
     .then((res) => {
       if (res.ok) {
         for (const k of Object.keys(envelopeBatch) as StoreKey[]) {
           clearKeyDirtyIfUnchanged(k, updatedAt);
+          if (k === 'employees') {
+            syncAuthKeyFromEmployees(envelopeBatch[k].value);
+          }
         }
       }
     })

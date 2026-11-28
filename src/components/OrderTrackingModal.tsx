@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useStore } from '../context/StoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { Order, OrderStatus } from '../types';
+import { trackOrderFromCloud } from '../services/storage';
 import { 
   X, 
   Search, 
@@ -30,19 +31,27 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleSearch = (e: React.FormEvent) => {
+  const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    setHasSearched(true);
+    setHasSearched(false);
     const codeClean = searchCode.trim().toUpperCase();
     const phoneClean = phoneSearch.replace(/\s+/g, '');
 
-    const match = orders.find(o => {
+    const localMatch = orders.find(o => {
       const matchCode = o.id.toUpperCase() === codeClean;
       const matchPhone = !phoneClean || o.customerPhone.replace(/\s+/g, '').includes(phoneClean);
       return matchCode && matchPhone;
     });
 
-    setFoundOrder(match || null);
+    if (localMatch) {
+      setFoundOrder(localMatch);
+      setHasSearched(true);
+      return;
+    }
+
+    const remoteMatch = await trackOrderFromCloud(codeClean, phoneClean);
+    setFoundOrder((remoteMatch as Order) || null);
+    setHasSearched(true);
   };
 
   const steps: { status: OrderStatus; labelFr: string; labelAr: string }[] = [

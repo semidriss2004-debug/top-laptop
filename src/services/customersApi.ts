@@ -1,5 +1,12 @@
 import type { CustomerClientType, CustomerRecord, Language } from '../types';
-import { idbGet, idbSet, LOCAL_STORAGE_KEY_MAP, safeLocalStorageSet } from './storage';
+import {
+  getCloudAuthHeaders,
+  getCloudAuthKey,
+  idbGet,
+  idbSet,
+  LOCAL_STORAGE_KEY_MAP,
+  safeLocalStorageSet,
+} from './storage';
 
 export type CustomerDbSource = 'server-json-db' | 'netlify-blobs' | 'local-offline';
 
@@ -10,10 +17,16 @@ export type CustomerDbSource = 'server-json-db' | 'netlify-blobs' | 'local-offli
 //   every device shares the same customers list.
 const NETLIFY_CUSTOMERS_ENDPOINT = 'https://top-laptop-dz-store.netlify.app/.netlify/functions/customers';
 
+function isLocalDevHost(): boolean {
+  if (typeof window === 'undefined') return true;
+  const host = window.location.hostname;
+  return host === 'localhost' || host === '127.0.0.1' || /^192\.168\./.test(host);
+}
+
 function resolveApiBase(): string {
   if (typeof window === 'undefined') return '/api/customers';
   const host = window.location.hostname;
-  if (host === 'localhost' || host === '127.0.0.1' || /^192\.168\./.test(host) || host.endsWith('.netlify.app')) {
+  if (isLocalDevHost() || host.endsWith('.netlify.app')) {
     return '/api/customers';
   }
   return NETLIFY_CUSTOMERS_ENDPOINT;
@@ -65,12 +78,17 @@ export async function fetchCustomersFromDatabase(): Promise<{
   customers: CustomerRecord[];
   source: CustomerDbSource;
 }> {
+  // On cloud hosts, customers DB requires an employee passcode; skip unauthenticated fetches for regular shoppers
+  if (!isLocalDevHost() && !getCloudAuthKey()) {
+    return { customers: readOfflineCustomers(), source: 'local-offline' };
+  }
+
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
     const res = await fetch(`${API_BASE}?t=${Date.now()}`, {
       method: 'GET',
-      headers: { Accept: 'application/json' },
+      headers: getCloudAuthHeaders({ Accept: 'application/json' }),
       cache: 'no-store',
       signal: controller.signal,
     });
@@ -116,7 +134,7 @@ export async function createCustomerInDatabase(
   try {
     const res = await fetch(API_BASE, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: getCloudAuthHeaders({ 'Content-Type': 'application/json', Accept: 'application/json' }),
       body: JSON.stringify(input),
     });
     const contentType = res.headers.get('content-type') || '';
@@ -167,7 +185,7 @@ export async function updateCustomerInDatabase(
   try {
     const res = await fetch(`${API_BASE}/${encodeURIComponent(id)}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: getCloudAuthHeaders({ 'Content-Type': 'application/json', Accept: 'application/json' }),
       body: JSON.stringify(input),
     });
     const contentType = res.headers.get('content-type') || '';
@@ -215,7 +233,7 @@ export async function deleteCustomerFromDatabase(id: string): Promise<{
   try {
     const res = await fetch(`${API_BASE}/${encodeURIComponent(id)}`, {
       method: 'DELETE',
-      headers: { Accept: 'application/json' },
+      headers: getCloudAuthHeaders({ Accept: 'application/json' }),
     });
     const contentType = res.headers.get('content-type') || '';
     if (contentType.includes('application/json')) {

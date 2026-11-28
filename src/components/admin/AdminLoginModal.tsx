@@ -16,18 +16,26 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   const { loginEmployee } = useStore();
   const [passcode, setPasscode] = useState('');
   const [error, setError] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const emp = loginEmployee(passcode);
-    if (emp) {
-      setPasscode('');
-      setError(false);
-      onSuccess();
-    } else {
-      setError(true);
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    setError(false);
+    try {
+      const emp = await loginEmployee(passcode);
+      if (emp) {
+        setPasscode('');
+        setError(false);
+        onSuccess();
+      } else {
+        setError(true);
+      }
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -80,9 +88,10 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
 
           <button
             type="submit"
-            className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white font-bold text-sm shadow-[0_0_20px_rgba(0,140,255,0.4)] transition-all cursor-pointer"
+            disabled={isSubmitting}
+            className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 disabled:opacity-60 text-white font-bold text-sm shadow-[0_0_20px_rgba(0,140,255,0.4)] transition-all cursor-pointer"
           >
-            Se Connecter
+            {isSubmitting ? 'Vérification...' : 'Se Connecter'}
           </button>
         </form>
       </div>

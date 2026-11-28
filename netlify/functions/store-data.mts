@@ -155,8 +155,66 @@ function mergeOrdersLists(existingRaw: unknown, incomingRaw: unknown): OrderLike
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Accept, Cache-Control, Pragma",
+  "Access-Control-Allow-Headers": "Content-Type, Accept, Cache-Control, Pragma, X-Store-Key",
 };
+
+// Keys that the public storefront may read without an employee passcode.
+const PUBLIC_READ_KEYS = new Set<string>([
+  "products",
+  "settings",
+  "wilayas",
+  "deliveryCompanies",
+  "themeSettings",
+  "documentSettings",
+]);
+
+const BOOTSTRAP_ADMIN_KEY = "toplaptop2026";
+
+function unwrapEnvelope(raw: unknown): unknown {
+  if (raw && typeof raw === "object" && "value" in (raw as Record<string, unknown>)) {
+    return (raw as TimestampedEnvelope).value;
+  }
+  return raw;
+}
+
+/**
+ * A request is authorized when its X-Store-Key header equals the passcode of an
+ * active employee stored in the cloud (same passcode used to log into Administration).
+ * The default bootstrap passcode is only accepted while no employees exist yet.
+ */
+async function isAuthorized(req: Request, store: ReturnType<typeof getStore>): Promise<boolean> {
+  const key = (req.headers.get("x-store-key") || "").trim();
+  if (!key) return false;
+  const employees = unwrapEnvelope(await store.get("employees", { type: "json", consistency: "strong" }));
+  if (!Array.isArray(employees) || employees.length === 0) {
+    return key === BOOTSTRAP_ADMIN_KEY;
+  }
+  return employees.some(
+    (e: { isActive?: boolean; passcode?: string }) =>
+      e && e.isActive !== false && typeof e.passcode === "string" && e.passcode === key
+  );
+}
+
+function sanitizeProductsForPublic(products: unknown): unknown {
+  if (!Array.isArray(products)) return products;
+  return products.map((p: Record<string, unknown>) => {
+    if (!p || typeof p !== "object") return p;
+    const { purchasePriceDZD: _pp, profitDZD: _pr, profitMarginPercent: _pm, ...rest } = p;
+    const dd = rest.digitalDetails as Record<string, unknown> | undefined;
+    if (dd && typeof dd === "object" && "licenseKeys" in dd) {
+      const { licenseKeys: _lk, ...ddRest } = dd;
+      rest.digitalDetails = ddRest;
+    }
+    return rest;
+  });
+}
+
+function unauthorized(headers: Record<string, string>) {
+  return new Response(JSON.stringify({ ok: false, error: "Unauthorized: valid employee passcode required" }), {
+    status: 401,
+    headers,
+  });
+}
 
 export default async (req: Request, _context: Context) => {
   if (req.method === "OPTIONS") {
@@ -173,8 +231,39 @@ export default async (req: Request, _context: Context) => {
     const store = getStore({ name: STORE_NAME, consistency: "strong" });
 
     if (req.method === "GET") {
+      const reqUrl = new URL(req.url);
+      const trackCode = (reqUrl.searchParams.get("trackOrder") || "").trim().toUpperCase();
+      if (trackCode) {
+        const phoneClean = (reqUrl.searchParams.get("phone") || "").replace(/\s+/g, "");
+        const allOrders = unwrapEnvelope(await store.get("orders", { type: "json", consistency: "strong" }));
+        const list = Array.isArray(allOrders) ? (allOrders as Record<string, unknown>[]) : [];
+        const match = list.find((o) => {
+          if (!o || typeof o.id !== "string") return false;
+          const matchCode = o.id.toUpperCase() === trackCode;
+          const ordPhone = typeof o.customerPhone === "string" ? o.customerPhone.replace(/\s+/g, "") : "";
+          const matchPhone = !phoneClean || ordPhone.includes(phoneClean);
+          return matchCode && matchPhone;
+        });
+        const safeOrder = match
+          ? {
+              id: match.id,
+              status: match.status,
+              deliveryCompanyName: match.deliveryCompanyName,
+              wilaya: match.wilaya,
+              commune: match.commune,
+              statusHistory: match.statusHistory,
+              createdAt: match.createdAt,
+            }
+          : null;
+        return new Response(JSON.stringify({ ok: true, order: safeOrder }), {
+          status: 200,
+          headers,
+        });
+      }
+
+      const authorized = await isAuthorized(req, store);
       const entries = await Promise.all(
-        ALLOWED_KEYS.map(async (k) => {
+        ALLOWED_KEYS.filter((k) => authorized || PUBLIC_READ_KEYS.has(k)).map(async (k) => {
           const raw = await store.get(k, { type: "json", consistency: "strong" });
           return [k, raw] as const;
         })
@@ -192,10 +281,13 @@ export default async (req: Request, _context: Context) => {
           } else {
             data[k] = { updatedAt: 1, value: raw };
           }
+          if (!authorized && k === "products") {
+            data[k] = { ...data[k], value: sanitizeProductsForPublic(data[k].value) };
+          }
         }
       }
 
-      return new Response(JSON.stringify({ ok: true, data }), {
+      return new Response(JSON.stringify({ ok: true, authorized, data }), {
         status: 200,
         headers,
       });
@@ -204,19 +296,27 @@ export default async (req: Request, _context: Context) => {
     if (req.method === "POST" || req.method === "PUT") {
       const body = await req.json();
 
-      // Dedicated atomic order append operation
+      // Passcode verification used by the Administration login screen
+      if (body && body.action === "verifyKey") {
+        if (!(await isAuthorized(req, store))) return unauthorized(headers);
+        const employees = unwrapEnvelope(await store.get("employees", { type: "json", consistency: "strong" }));
+        return new Response(
+          JSON.stringify({ ok: true, employees: Array.isArray(employees) ? employees : [] }),
+          { status: 200, headers }
+        );
+      }
+
+      // Dedicated atomic order append operation (public: used by customer checkout)
       if (body && body.action === "appendOrder" && body.order && typeof body.order.id === "string") {
         const updatedAt = Date.now();
         const existingEnvelope = (await store.get("orders", {
           type: "json",
           consistency: "strong",
         })) as TimestampedEnvelope | unknown;
-        const existingOrders =
-          existingEnvelope &&
-          typeof existingEnvelope === "object" &&
-          "value" in (existingEnvelope as Record<string, unknown>)
-            ? (existingEnvelope as TimestampedEnvelope).value
-            : existingEnvelope;
+        const existingOrders = unwrapEnvelope(existingEnvelope);
+        const alreadyExisted =
+          Array.isArray(existingOrders) &&
+          existingOrders.some((o: { id?: string }) => o && o.id === body.order.id);
 
         const mergedOrders = mergeOrdersLists(existingOrders, [body.order]);
         await store.setJSON("orders", {
@@ -224,17 +324,48 @@ export default async (req: Request, _context: Context) => {
           value: mergedOrders,
         });
 
+        // Deduct stock server-side (anonymous visitors cannot write products directly)
+        if (!alreadyExisted && Array.isArray(body.order.items)) {
+          const products = unwrapEnvelope(await store.get("products", { type: "json", consistency: "strong" }));
+          if (Array.isArray(products)) {
+            let changed = false;
+            const nextProducts = products.map((p: Record<string, unknown>) => {
+              const item = body.order.items.find(
+                (it: { productId?: string }) => it && it.productId === p.id
+              );
+              if (!item || typeof p.stock !== "number") return p;
+              const qty = Math.max(0, Number(item.quantity) || 0);
+              if (!qty) return p;
+              changed = true;
+              const newStock = Math.max(0, (p.stock as number) - qty);
+              return {
+                ...p,
+                stock: newStock,
+                status: newStock === 0 ? "out_of_stock" : p.status === "out_of_stock" ? "available" : p.status,
+                updatedAt: new Date().toISOString(),
+              };
+            });
+            if (changed) {
+              await store.setJSON("products", { updatedAt, value: nextProducts });
+            }
+          }
+        }
+
+        const callerAuthorized = await isAuthorized(req, store);
         return new Response(
           JSON.stringify({
             ok: true,
             key: "orders",
             updatedAt,
             ordersCount: mergedOrders.length,
-            orders: mergedOrders,
+            orders: callerAuthorized ? mergedOrders : [body.order],
           }),
           { status: 200, headers }
         );
       }
+
+      // Every other write requires a valid employee passcode
+      if (!(await isAuthorized(req, store))) return unauthorized(headers);
 
       if (body && typeof body.key === "string" && isAllowedKey(body.key)) {
         const updatedAt =
