@@ -162,6 +162,9 @@ export interface Product {
   digitalDetails?: DigitalProductDetails;
   bagDetails?: BagDetails;
 
+  // Manual Upsell / Frequently Bought Together overrides (falls back to auto when empty/omitted)
+  recommendedAccessoryIds?: string[];
+
   createdAt: string;
   updatedAt?: string;
 }

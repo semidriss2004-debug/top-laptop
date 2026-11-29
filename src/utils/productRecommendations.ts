@@ -48,6 +48,48 @@ function isBagCompatibleWithScreen(bag: Product, mainInches: number | null): boo
 }
 
 /**
+ * Resolves upsell accessories for the Product Landing Page using hybrid priority:
+ * 1. Manual Selection First: resolves `mainProduct.recommendedAccessoryIds` from `allProducts`,
+ *    filtering out self-references, deleted IDs, and unavailable/out-of-stock items.
+ * 2. Automatic Fallback: if `recommendedAccessoryIds` is empty/omitted or none of the linked IDs
+ *    are currently valid & available, falls back to `getSmartAccessories`.
+ */
+export function resolveProductAccessories(
+  mainProduct: Product,
+  allProducts: Product[],
+  autoMaxCount = 4
+): { accessories: Product[]; isManual: boolean } {
+  const manualIds = Array.isArray(mainProduct.recommendedAccessoryIds)
+    ? mainProduct.recommendedAccessoryIds
+    : [];
+
+  if (manualIds.length > 0) {
+    const seen = new Set<string>();
+    const manualResolved: Product[] = [];
+
+    for (const rawId of manualIds) {
+      const id = typeof rawId === 'string' ? rawId.trim() : '';
+      if (!id || id === mainProduct.id || seen.has(id)) continue;
+      seen.add(id);
+
+      const match = allProducts.find((p) => p.id === id);
+      if (match && match.stock > 0 && match.status !== 'out_of_stock') {
+        manualResolved.push(match);
+      }
+    }
+
+    if (manualResolved.length > 0) {
+      return { accessories: manualResolved, isManual: true };
+    }
+  }
+
+  return {
+    accessories: getSmartAccessories(mainProduct, allProducts, autoMaxCount),
+    isManual: false,
+  };
+}
+
+/**
  * Automatically selects up to `maxCount` smart, relevant accessory upsells
  * based on the viewed product's category, screen size, brand, and use case.
  */

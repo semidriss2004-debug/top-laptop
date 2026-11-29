@@ -9,7 +9,7 @@ import { getEffectiveSiteConfig } from '../config/siteConfig';
 import { trackViewContent, trackContact } from '../utils/metaPixel';
 import {
   getCategoryLabel,
-  getSmartAccessories,
+  resolveProductAccessories,
   getRelatedProducts,
 } from '../utils/productRecommendations';
 import {
@@ -77,13 +77,14 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   const [copiedLink, setCopiedLink] = useState(false);
   const [justAddedMain, setJustAddedMain] = useState(false);
 
-  // Smart Accessories Upsell selection state
-  const smartAccessories = useMemo(
-    () => getSmartAccessories(product, products, 4),
+  // Smart / Manual Hybrid Accessories Upsell selection state
+  const { accessories: smartAccessories } = useMemo(
+    () => resolveProductAccessories(product, products, 4),
     [product, products]
   );
   const [selectedAccessoryIds, setSelectedAccessoryIds] = useState<string[]>([]);
   const [bundleAddedFeedback, setBundleAddedFeedback] = useState(false);
+  const userToggledAccessoryRef = useRef(false);
 
   // Below-the-fold Tabs (desktop) & Accordions (mobile)
   const [activeTab, setActiveTab] = useState<DetailTabId>('specs');
@@ -109,19 +110,23 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     setJustAddedMain(false);
     setBundleAddedFeedback(false);
     setActiveTab('specs');
+    userToggledAccessoryRef.current = false;
     // Pre-select the top recommended accessory when available to showcase bundle value
-    const initialSuggested = getSmartAccessories(product, products, 4);
+    const { accessories: initialSuggested } = resolveProductAccessories(product, products, 4);
     setSelectedAccessoryIds(initialSuggested.length > 0 ? [initialSuggested[0].id] : []);
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
     trackViewContent(product);
   }, [product.id]);
 
-  // Keep selectedAccessoryIds pruned if catalog updates
+  // Keep selectedAccessoryIds synced if catalog/manual overrides hydrate asynchronously
   useEffect(() => {
-    setSelectedAccessoryIds((prev) =>
-      prev.filter((id) => smartAccessories.some((acc) => acc.id === id))
-    );
+    setSelectedAccessoryIds((prev) => {
+      if (!userToggledAccessoryRef.current) {
+        return smartAccessories.length > 0 ? [smartAccessories[0].id] : [];
+      }
+      return prev.filter((id) => smartAccessories.some((acc) => acc.id === id));
+    });
   }, [smartAccessories]);
 
   const galleryImages = product.images?.length ? product.images : [FALLBACK_IMAGE];
@@ -314,6 +319,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   };
 
   const toggleAccessory = (id: string) => {
+    userToggledAccessoryRef.current = true;
     setBundleAddedFeedback(false);
     setSelectedAccessoryIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
@@ -1172,20 +1178,27 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
 
                       {/* Info */}
                       <div className="min-w-0 flex-1">
-                        <span className="text-[10px] font-mono text-cyan-400 block truncate">
-                          {getCategoryLabel(acc.category, language)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onSelectProduct(acc);
-                          }}
-                          className="text-xs sm:text-sm font-bold text-white hover:text-cyan-300 text-start line-clamp-1 transition-colors cursor-pointer"
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[10px] font-mono text-cyan-400 block truncate">
+                            {getCategoryLabel(acc.category, language)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectProduct(acc);
+                            }}
+                            className="text-[10px] text-slate-400 hover:text-cyan-300 underline flex-shrink-0 cursor-pointer"
+                          >
+                            {language === 'ar' ? 'التفاصيل' : 'Détails'}
+                          </button>
+                        </div>
+                        <div
+                          className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 text-start line-clamp-1 transition-colors"
                           title={acc.name}
                         >
                           {acc.name}
-                        </button>
+                        </div>
                         <div className="flex items-center justify-between gap-2 mt-1">
                           <div className="flex items-baseline gap-1.5">
                             <span className="text-xs sm:text-sm font-black font-mono text-cyan-300">

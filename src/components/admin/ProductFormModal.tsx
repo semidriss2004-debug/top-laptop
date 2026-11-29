@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { 
   Product, 
   ProductBrand, 
@@ -22,7 +22,10 @@ import {
   Trash2,
   Plus,
   Star,
-  Link
+  Link,
+  Sparkles,
+  Search,
+  Check
 } from 'lucide-react';
 
 interface ProductFormModalProps {
@@ -55,7 +58,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   onClose,
   productToEdit
 }) => {
-  const { addProduct, updateProduct } = useStore();
+  const { products, addProduct, updateProduct } = useStore();
 
   const [name, setName] = useState(productToEdit?.name || '');
   const [brand, setBrand] = useState<ProductBrand>(productToEdit?.brand || 'ASUS');
@@ -123,6 +126,55 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
   const [descFr, setDescFr] = useState(productToEdit?.description.fr || '');
   const [descAr, setDescAr] = useState(productToEdit?.description.ar || '');
+
+  // Manual Recommended Accessories (Upsell) State
+  const [recommendedAccessoryIds, setRecommendedAccessoryIds] = useState<string[]>(
+    productToEdit?.recommendedAccessoryIds || []
+  );
+  const [accessorySearchQuery, setAccessorySearchQuery] = useState('');
+  const [accessoryCategoryFilter, setAccessoryCategoryFilter] = useState<string>('upsell_group');
+
+  const UPSELL_FAVORITE_CATEGORIES = useMemo(
+    () => new Set<ProductCategory>(['accessories', 'laptop_bags_cases', 'software_digital', 'components']),
+    []
+  );
+
+  // Exclude the product currently being edited from candidate accessories
+  const candidateAccessoryProducts = useMemo(() => {
+    const q = accessorySearchQuery.trim().toLowerCase();
+    return products
+      .filter((p) => !productToEdit || p.id !== productToEdit.id)
+      .filter((p) => {
+        if (accessoryCategoryFilter === 'all') return true;
+        if (accessoryCategoryFilter === 'upsell_group') {
+          return UPSELL_FAVORITE_CATEGORIES.has(p.category);
+        }
+        return p.category === accessoryCategoryFilter;
+      })
+      .filter((p) => {
+        if (!q) return true;
+        return (
+          p.name.toLowerCase().includes(q) ||
+          p.brand.toLowerCase().includes(q) ||
+          p.sku.toLowerCase().includes(q) ||
+          p.category.toLowerCase().includes(q)
+        );
+      });
+  }, [products, productToEdit, accessoryCategoryFilter, accessorySearchQuery, UPSELL_FAVORITE_CATEGORIES]);
+
+  const linkedAccessoryProducts = useMemo(
+    () =>
+      recommendedAccessoryIds
+        .map((id) => products.find((p) => p.id === id))
+        .filter((p): p is Product => Boolean(p) && (!productToEdit || p!.id !== productToEdit.id)),
+    [recommendedAccessoryIds, products, productToEdit]
+  );
+
+  const handleToggleAccessoryId = (id: string) => {
+    setRecommendedAccessoryIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
 
   // Compress and convert local image file from computer to lightweight Data URL
   const processImageFile = (file: File): Promise<string> => {
@@ -264,6 +316,13 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setImageUrlInput('');
       setDescFr(productToEdit.description?.fr || '');
       setDescAr(productToEdit.description?.ar || '');
+      setRecommendedAccessoryIds(
+        Array.isArray(productToEdit.recommendedAccessoryIds)
+          ? productToEdit.recommendedAccessoryIds.filter((id) => id !== productToEdit.id)
+          : []
+      );
+      setAccessorySearchQuery('');
+      setAccessoryCategoryFilter('upsell_group');
     } else {
       setName('');
       setBrand('ASUS');
@@ -288,6 +347,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setImageUrlInput('');
       setDescFr('');
       setDescAr('');
+      setRecommendedAccessoryIds([]);
+      setAccessorySearchQuery('');
+      setAccessoryCategoryFilter('upsell_group');
       const randNum = Math.floor(1000 + Math.random() * 9000);
       setSku(`TL-ASUS-GAM-${randNum}`);
       setBarcode('693' + Math.floor(1000000000 + Math.random() * 9000000000));
@@ -364,6 +426,13 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       isDigital: category === 'software_digital',
       digitalDetails,
       bagDetails,
+      recommendedAccessoryIds: Array.from(
+        new Set(
+          recommendedAccessoryIds.filter(
+            (id) => Boolean(id) && (!productToEdit || id !== productToEdit.id)
+          )
+        )
+      ),
       images: images.length > 0 ? images : ['https://images.unsplash.com/photo-1603302576837-37561b2e2302?auto=format&fit=crop&w=1000&q=80'],
       description: {
         fr: descFr.trim() || name.trim(),
@@ -961,6 +1030,201 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                 onChange={(e) => setDescAr(e.target.value)}
                 className="w-full bg-[#050A14] text-white text-xs rounded-xl px-3 py-2 border border-blue-900/60"
               />
+            </div>
+          </div>
+
+          {/* Recommended Accessories (Manual Upsell Override with Smart Auto Fallback) */}
+          <div
+            data-testid="admin-upsell-selector"
+            className="p-4 bg-[#050A14] rounded-2xl border border-cyan-500/35 space-y-3.5"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="space-y-1">
+                <div className="font-bold text-cyan-300 uppercase tracking-wider text-xs font-mono flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-cyan-400" />
+                  <span>Accessoires Recommandés (Upsell) • الإكسسوارات المقترحة</span>
+                </div>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  Laissez cette sélection vide pour utiliser les suggestions automatiques intelligentes par catégorie •
+                  اترك هذا الحقل فارغاً لاستخدام الاقتراحات التلقائية حسب الفئة.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-mono font-bold border ${
+                    linkedAccessoryProducts.length > 0
+                      ? 'bg-cyan-500/15 text-cyan-300 border-cyan-400/40'
+                      : 'bg-blue-950/70 text-slate-300 border-blue-800/50'
+                  }`}
+                >
+                  {linkedAccessoryProducts.length > 0
+                    ? `Manuel (${linkedAccessoryProducts.length})`
+                    : 'Auto (Intelligent)'}
+                </span>
+
+                {recommendedAccessoryIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setRecommendedAccessoryIds([])}
+                    className="px-2.5 py-1 rounded-lg bg-rose-950/60 hover:bg-rose-900/80 border border-rose-500/40 text-rose-300 hover:text-white text-[11px] font-bold transition-colors cursor-pointer"
+                  >
+                    Tout effacer (Clear All)
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Linked Accessories Chips / Cards */}
+            {linkedAccessoryProducts.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                {linkedAccessoryProducts.map((acc) => (
+                  <div
+                    key={acc.id}
+                    className="flex items-center justify-between gap-2.5 p-2 rounded-xl bg-[#091326] border border-cyan-500/40"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <img
+                        src={
+                          acc.images?.[0] ||
+                          'https://images.unsplash.com/photo-1603302576837-37561b2e2302?auto=format&fit=crop&w=400&q=80'
+                        }
+                        alt={acc.name}
+                        className="w-10 h-10 rounded-lg object-cover border border-blue-900/50 flex-shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate" title={acc.name}>
+                          {acc.name}
+                        </div>
+                        <div className="flex items-center gap-2 text-[11px] font-mono">
+                          <span className="text-cyan-300 font-bold">
+                            {acc.priceDZD.toLocaleString('fr-DZ')} DZD
+                          </span>
+                          {acc.stock <= 0 && (
+                            <span className="text-rose-400 text-[10px]">(Rupture)</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleToggleAccessoryId(acc.id)}
+                      title="Retirer cet accessoire"
+                      aria-label={`Remove ${acc.name}`}
+                      className="p-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-600 text-rose-300 hover:text-white transition-colors flex-shrink-0 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Search & Category Filter Controls */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-1">
+              <div className="sm:col-span-7 relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute inset-y-0 start-3 my-auto pointer-events-none" />
+                <input
+                  type="text"
+                  value={accessorySearchQuery}
+                  onChange={(e) => setAccessorySearchQuery(e.target.value)}
+                  placeholder="Rechercher par nom, marque ou SKU..."
+                  className="w-full bg-[#080F1C] text-white text-xs rounded-xl ps-9 pe-8 py-2 border border-blue-900/60 focus:border-cyan-400 focus:outline-none"
+                />
+                {accessorySearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setAccessorySearchQuery('')}
+                    className="absolute inset-y-0 end-2.5 my-auto text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="sm:col-span-5">
+                <select
+                  value={accessoryCategoryFilter}
+                  onChange={(e) => setAccessoryCategoryFilter(e.target.value)}
+                  className="w-full bg-[#080F1C] text-white text-xs rounded-xl px-3 py-2 border border-blue-900/60 focus:border-cyan-400 focus:outline-none"
+                >
+                  <option value="upsell_group">Accessoires, Sacs & Logiciels (Recommandé)</option>
+                  <option value="all">Tous les produits du catalogue</option>
+                  {CATEGORIES.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Candidate Products Multi-Select Picker List */}
+            <div className="max-h-52 overflow-y-auto rounded-xl border border-blue-900/50 bg-[#080F1C] divide-y divide-blue-900/30">
+              {candidateAccessoryProducts.length === 0 ? (
+                <div className="p-4 text-center text-xs text-slate-400">
+                  Aucun produit correspondant. Essayez « Tous les produits du catalogue ».
+                </div>
+              ) : (
+                candidateAccessoryProducts.map((item) => {
+                  const isSelected = recommendedAccessoryIds.includes(item.id);
+                  return (
+                    <div
+                      key={item.id}
+                      onClick={() => handleToggleAccessoryId(item.id)}
+                      className={`flex items-center justify-between gap-3 px-3 py-2 cursor-pointer transition-colors ${
+                        isSelected
+                          ? 'bg-cyan-950/40 hover:bg-cyan-950/60'
+                          : 'hover:bg-blue-950/40'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className={`w-4 h-4 rounded border flex items-center justify-center flex-shrink-0 ${
+                            isSelected
+                              ? 'bg-cyan-400 border-cyan-400 text-black'
+                              : 'border-slate-600 bg-[#050A14]'
+                          }`}
+                        >
+                          {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                        </div>
+                        <img
+                          src={
+                            item.images?.[0] ||
+                            'https://images.unsplash.com/photo-1603302576837-37561b2e2302?auto=format&fit=crop&w=400&q=80'
+                          }
+                          alt=""
+                          className="w-9 h-9 rounded-lg object-cover border border-blue-900/40 flex-shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-white truncate">
+                            {item.name}
+                          </div>
+                          <div className="text-[10px] text-slate-400 font-mono truncate">
+                            {item.brand} • {item.category} • Stock: {item.stock}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 flex-shrink-0">
+                        <span className="text-xs font-mono font-bold text-cyan-300">
+                          {item.priceDZD.toLocaleString('fr-DZ')} DZD
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                            isSelected
+                              ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/40'
+                              : 'bg-blue-950/80 text-slate-300 border border-blue-800/40'
+                          }`}
+                        >
+                          {isSelected ? 'Sélectionné' : '+ Ajouter'}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
 
