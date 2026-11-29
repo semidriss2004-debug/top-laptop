@@ -4,23 +4,27 @@ import tailwindcss from '@tailwindcss/vite';
 import { handleCustomersApiRequest } from './server/customersApi.js';
 
 function customersDbApiPlugin(): Plugin {
+  const middleware = (req: any, res: any, next: any) => {
+    if ((req.url || '').startsWith('/api/customers')) {
+      handleCustomersApiRequest(req, res, process.cwd()).catch(next);
+      return;
+    }
+    next();
+  };
   return {
     name: 'top-laptop-customers-api',
     configureServer(server) {
-      server.middlewares.use((req, res, next) => {
-        if ((req.url || '').startsWith('/api/customers')) {
-          handleCustomersApiRequest(req, res, process.cwd()).catch(next);
-          return;
-        }
-        next();
-      });
+      server.middlewares.use(middleware);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(middleware);
     },
   };
 }
 
 // https://vite.dev/config/
 export default defineConfig({
-  base: './',
+  base: '/',
   plugins: [
     react(),
     tailwindcss(),

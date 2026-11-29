@@ -7,6 +7,7 @@ import { useStore } from '../context/StoreContext';
 import { buildWhatsAppUrl } from '../utils/contactLinks';
 import { getEffectiveSiteConfig } from '../config/siteConfig';
 import { trackContact } from '../utils/metaPixel';
+import { buildProductUrl } from '../utils/productRouting';
 import { 
   Cpu, 
   HardDrive, 
@@ -131,16 +132,21 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, onO
           </span>
         </div>
 
-        {/* Quick View overlay button */}
+        {/* Full-Page Product Landing Link overlay */}
         <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/40 backdrop-blur-xs">
-          <button
-            onClick={() => onSelect(product)}
+          <a
+            href={buildProductUrl(product)}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onSelect(product);
+            }}
             className="px-3.5 py-1.5 rounded-xl font-extrabold text-xs flex items-center gap-1.5 shadow-lg transform translate-y-2 group-hover:translate-y-0 transition-all text-black"
             style={{ backgroundColor: activeTheme.accentColor }}
           >
             <Eye className="w-4 h-4" />
             <span>{t('viewDetails')}</span>
-          </button>
+          </a>
         </div>
       </div>
 

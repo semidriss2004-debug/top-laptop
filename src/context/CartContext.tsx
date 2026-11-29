@@ -4,7 +4,8 @@ import { trackAddToCart } from '../utils/metaPixel';
 
 interface CartContextType {
   items: CartItem[];
-  addToCart: (product: Product, quantity?: number) => void;
+  addToCart: (product: Product, quantity?: number, options?: { openDrawer?: boolean }) => void;
+  addBundleToCart: (entries: { product: Product; quantity: number }[], options?: { openDrawer?: boolean }) => void;
   removeFromCart: (productId: string) => void;
   updateQuantity: (productId: string, quantity: number) => void;
   clearCart: () => void;
@@ -36,7 +37,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [items]);
 
-  const addToCart = (product: Product, quantity = 1) => {
+  const addToCart = (product: Product, quantity = 1, options?: { openDrawer?: boolean }) => {
     trackAddToCart(product, quantity);
     setItems(prev => {
       const existing = prev.find(item => item.product.id === product.id);
@@ -49,7 +50,42 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       return [...prev, { product, quantity: Math.min(quantity, product.stock || 99) }];
     });
-    setIsCartOpen(true);
+    if (options?.openDrawer !== false) {
+      setIsCartOpen(true);
+    }
+  };
+
+  const addBundleToCart = (
+    entries: { product: Product; quantity: number }[],
+    options?: { openDrawer?: boolean }
+  ) => {
+    const validEntries = entries.filter(e => e.product.stock > 0 && e.quantity > 0);
+    if (validEntries.length === 0) return;
+
+    validEntries.forEach(({ product, quantity }) => {
+      trackAddToCart(product, quantity);
+    });
+
+    setItems(prev => {
+      const next = [...prev];
+      for (const { product, quantity } of validEntries) {
+        const idx = next.findIndex(item => item.product.id === product.id);
+        const maxStock = product.stock || 99;
+        if (idx !== -1) {
+          next[idx] = {
+            ...next[idx],
+            quantity: Math.min(next[idx].quantity + quantity, maxStock),
+          };
+        } else {
+          next.push({ product, quantity: Math.min(quantity, maxStock) });
+        }
+      }
+      return next;
+    });
+
+    if (options?.openDrawer) {
+      setIsCartOpen(true);
+    }
   };
 
   const removeFromCart = (productId: string) => {
@@ -84,6 +120,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         items,
         addToCart,
+        addBundleToCart,
         removeFromCart,
         updateQuantity,
         clearCart,

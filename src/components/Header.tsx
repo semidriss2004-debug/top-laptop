@@ -37,6 +37,7 @@ interface HeaderProps {
   selectedCondition: string;
   setSelectedCondition: (cond: string) => void;
   onNavigateToCatalog?: () => void;
+  onGoHome?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -50,6 +51,7 @@ export const Header: React.FC<HeaderProps> = ({
   selectedCondition,
   setSelectedCondition,
   onNavigateToCatalog,
+  onGoHome,
 }) => {
   const { language, toggleLanguage, t } = useLanguage();
   const { totalItemsCount, setIsCartOpen } = useCart();
@@ -162,11 +164,17 @@ export const Header: React.FC<HeaderProps> = ({
       <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-4">
         {/* Brand Logo */}
         <a
-          href="#"
+          href="/"
           onClick={(e) => {
             e.preventDefault();
-            handlePickCategory('all', 'all');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            setSelectedCategory('all');
+            setSelectedCondition('all');
+            setMobileMenuOpen(false);
+            if (onGoHome) {
+              onGoHome();
+            } else {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
           }}
           className="flex-shrink-0 cursor-pointer"
         >
@@ -251,7 +259,12 @@ export const Header: React.FC<HeaderProps> = ({
           <input
             type="text"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              if (onNavigateToCatalog && e.target.value.trim().length >= 1) {
+                onNavigateToCatalog();
+              }
+            }}
             placeholder={t('searchPlaceholder')}
             className="w-full bg-[#050505]/90 text-xs text-white placeholder-slate-500 rounded-xl ps-9 pe-8 py-2 border border-blue-900/50 focus:outline-none focus:border-cyan-400"
           />
