@@ -20,10 +20,13 @@ import { Product, Order } from './types';
 import { trackPageView } from './utils/metaPixel';
 import {
   findProductByRouteParam,
+  getCategoryParamFromLocation,
   getProductParamFromLocation,
+  pushCategoryRoute,
   pushHomeRoute,
   pushProductRoute,
 } from './utils/productRouting';
+import { getCategoryLabel } from './utils/productRecommendations';
 import { 
   Laptop, 
   Frown, 
@@ -54,13 +57,22 @@ const StorefrontContent: React.FC = () => {
 
   // Search, Filter & Sort States
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [selectedCategory, setSelectedCategoryState] = useState<string>(
+    () => getCategoryParamFromLocation() || 'all'
+  );
   const [selectedBrand, setSelectedBrand] = useState('all');
   const [selectedCondition, setSelectedCondition] = useState('all');
   const [maxPrice, setMaxPrice] = useState<number>(priceCeiling);
   const [isPriceManuallyFiltered, setIsPriceManuallyFiltered] = useState(false);
   const [inStockOnly, setInStockOnly] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>('default');
+
+  const setSelectedCategory = (cat: string) => {
+    setSelectedCategoryState(cat);
+    if (!getProductParamFromLocation()) {
+      pushCategoryRoute(cat);
+    }
+  };
 
   useEffect(() => {
     if (!isPriceManuallyFiltered) {
@@ -85,7 +97,12 @@ const StorefrontContent: React.FC = () => {
   // Sync URL pathname / browser back-forward with React route state
   useEffect(() => {
     const syncRoute = () => {
-      setRouteProductParam(getProductParamFromLocation());
+      const prodParam = getProductParamFromLocation();
+      setRouteProductParam(prodParam);
+      if (!prodParam) {
+        const catParam = getCategoryParamFromLocation();
+        setSelectedCategoryState(catParam || 'all');
+      }
     };
     window.addEventListener('popstate', syncRoute);
     window.addEventListener('hashchange', syncRoute);
@@ -113,20 +130,28 @@ const StorefrontContent: React.FC = () => {
     return () => clearTimeout(timer);
   }, [routeProductParam, activeProduct]);
 
-  // Update browser document title dynamically for product landing pages
+  // Update browser document title dynamically for product & category landing pages
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const baseName = settings.storeName || 'TOP LAPTOP';
     if (activeProduct) {
       document.title = `${activeProduct.name} — ${baseName}`;
+    } else if (selectedCategory !== 'all') {
+      document.title = `${getCategoryLabel(selectedCategory as Product['category'], language)} — ${baseName}`;
     } else {
       document.title = `${baseName} — Premier Computer & Tech Store in Algeria`;
     }
-  }, [activeProduct, settings.storeName]);
+  }, [activeProduct, selectedCategory, language, settings.storeName]);
 
   const isFirstRenderRef = useRef(true);
   useEffect(() => {
     if (isFirstRenderRef.current) {
+      // If user landed directly on /category/:cat, smoothly scroll to catalog view
+      if (getCategoryParamFromLocation()) {
+        setTimeout(() => {
+          catalogRef.current?.scrollIntoView({ behavior: 'smooth' });
+        }, 120);
+      }
       isFirstRenderRef.current = false;
       return;
     }
@@ -140,13 +165,14 @@ const StorefrontContent: React.FC = () => {
   };
 
   const handleGoHome = () => {
+    setSelectedCategoryState('all');
     pushHomeRoute();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const scrollToCatalog = () => {
     if (getProductParamFromLocation()) {
-      pushHomeRoute();
+      pushCategoryRoute(selectedCategory);
       setTimeout(() => {
         catalogRef.current?.scrollIntoView({ behavior: 'smooth' });
       }, 60);
@@ -386,8 +412,8 @@ const StorefrontContent: React.FC = () => {
             product={activeProduct}
             onBackToCatalog={handleGoHome}
             onSelectCategory={(cat) => {
-              setSelectedCategory(cat);
-              pushHomeRoute();
+              setSelectedCategoryState(cat);
+              pushCategoryRoute(cat);
               setTimeout(() => {
                 catalogRef.current?.scrollIntoView({ behavior: 'smooth' });
               }, 60);

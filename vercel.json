@@ -3,9 +3,24 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "framework": "vite",
+  "headers": [
+    {
+      "source": "/sitemap.xml",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/xml; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600, must-revalidate"
+        }
+      ]
+    }
+  ],
   "rewrites": [
     {
-      "source": "/((?!assets/|logo\\.svg).*)",
+      "source": "/((?!assets/|logo\\.svg|sitemap\\.xml|robots\\.txt|google[a-z0-9]+\\.html).*)",
       "destination": "/index.html"
     }
   ]

@@ -1,4 +1,19 @@
-import { Product } from '../types';
+import { Product, ProductCategory } from '../types';
+
+export const PUBLIC_CATEGORIES: ProductCategory[] = [
+  'gaming',
+  'professional',
+  'business',
+  'laptops',
+  'desktops',
+  'accessories',
+  'components',
+  'printers',
+  'software_digital',
+  'laptop_bags_cases',
+];
+
+const VALID_CATEGORY_SET = new Set<string>(PUBLIC_CATEGORIES);
 
 /**
  * Generates a clean, URL-safe slug from a product name + ID fallback.
@@ -34,6 +49,16 @@ export function buildProductUrl(product: Product, allProducts?: Product[]): stri
   return `/product/${slug}`;
 }
 
+export function buildCategoryUrl(category: string): string {
+  if (!category || category === 'all' || !VALID_CATEGORY_SET.has(category)) {
+    return typeof window !== 'undefined' && window.location.protocol === 'file:' ? '#' : '/';
+  }
+  if (typeof window !== 'undefined' && window.location.protocol === 'file:') {
+    return `#/category/${category}`;
+  }
+  return `/category/${category}`;
+}
+
 /**
  * Extracts the active `/product/:param` identifier from pathname (or hash in file:// mode).
  */
@@ -50,9 +75,36 @@ export function getProductParamFromLocation(): string | null {
     return decodeURIComponent(pathMatch[1]);
   }
 
-  // Also support legacy hash links if shared
   const hashFallback = window.location.hash.match(/^#\/product\/([^/?#]+)/i);
   return hashFallback ? decodeURIComponent(hashFallback[1]) : null;
+}
+
+/**
+ * Extracts the active `/category/:category` identifier from pathname (or `?category=` / hash).
+ */
+export function getCategoryParamFromLocation(): ProductCategory | null {
+  if (typeof window === 'undefined') return null;
+
+  if (window.location.protocol === 'file:') {
+    const hashCat = window.location.hash.match(/^#\/category\/([^/?#]+)/i);
+    const decoded = hashCat ? decodeURIComponent(hashCat[1]).toLowerCase() : '';
+    return VALID_CATEGORY_SET.has(decoded) ? (decoded as ProductCategory) : null;
+  }
+
+  const pathMatch = window.location.pathname.match(/^\/category\/([^/?#]+)\/?$/i);
+  if (pathMatch) {
+    const decoded = decodeURIComponent(pathMatch[1]).toLowerCase();
+    if (VALID_CATEGORY_SET.has(decoded)) {
+      return decoded as ProductCategory;
+    }
+  }
+
+  const qCat = new URLSearchParams(window.location.search).get('category')?.toLowerCase() || '';
+  if (VALID_CATEGORY_SET.has(qCat)) {
+    return qCat as ProductCategory;
+  }
+
+  return null;
 }
 
 /**
@@ -100,13 +152,26 @@ export function pushProductRoute(product: Product, allProducts?: Product[]): voi
   window.dispatchEvent(new Event('toplaptop:routechange'));
 }
 
+export function pushCategoryRoute(category: string): void {
+  if (typeof window === 'undefined') return;
+  const target = buildCategoryUrl(category);
+  if (window.location.protocol === 'file:') {
+    if (window.location.hash !== target) {
+      window.location.hash = target === '#' ? '' : target;
+    }
+  } else if (window.location.pathname !== target) {
+    window.history.pushState({ category }, '', target);
+  }
+  window.dispatchEvent(new Event('toplaptop:routechange'));
+}
+
 export function pushHomeRoute(): void {
   if (typeof window === 'undefined') return;
   if (window.location.protocol === 'file:') {
     if (window.location.hash) {
       window.location.hash = '';
     }
-  } else if (window.location.pathname !== '/') {
+  } else if (window.location.pathname !== '/' || window.location.search) {
     window.history.pushState({}, '', '/');
   }
   window.dispatchEvent(new Event('toplaptop:routechange'));
