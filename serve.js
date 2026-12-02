@@ -18,16 +18,23 @@ const mimeTypes = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.svg': 'image/svg+xml',
-  '.ico': 'image/x-icon'
+  '.ico': 'image/x-icon',
+  '.xml': 'application/xml; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8'
 };
 
 const server = http.createServer(async (req, res) => {
   if (await handleCustomersApiRequest(req, res, __dirname)) {
     return;
   }
-  let cleanUrl = req.url.split('?')[0];
-  let targetFile = cleanUrl === '/' ? 'index.html' : cleanUrl.replace(/^\//, '');
-  let filePath = path.join(distDir, targetFile);
+  let cleanUrl = (req.url || '/').split('?')[0];
+  let targetFile = cleanUrl === '/' ? 'index.html' : cleanUrl.replace(/^\/+/, '');
+  let filePath = path.resolve(distDir, targetFile);
+  if (!filePath.startsWith(path.resolve(distDir) + path.sep) && filePath !== path.resolve(distDir, 'index.html')) {
+    res.writeHead(403, { 'Content-Type': 'text/plain' });
+    res.end('Forbidden');
+    return;
+  }
   let extname = path.extname(filePath);
   let contentType = mimeTypes[extname] || 'application/octet-stream';
 

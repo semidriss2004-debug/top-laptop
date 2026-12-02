@@ -22,30 +22,32 @@ import {
   findProductByRouteParam,
   getCategoryParamFromLocation,
   getProductParamFromLocation,
+  isUnknownLocationPath,
   pushCategoryRoute,
   pushHomeRoute,
   pushProductRoute,
 } from './utils/productRouting';
 import { getCategoryLabel } from './utils/productRecommendations';
-import { 
-  Laptop, 
-  Frown, 
-  Eye, 
-  X, 
-  Check, 
-  Gamepad2, 
-  Briefcase, 
-  Key, 
-  Sparkles, 
+import { updateSeoMetadata } from './utils/seo';
+import {
+  Laptop,
+  Frown,
+  Eye,
+  X,
+  Check,
+  Gamepad2,
+  Briefcase,
+  Key,
+  Sparkles,
   ArrowUpDown,
-  RotateCcw
+  RotateCcw,
 } from 'lucide-react';
 
 type SortOption = 'default' | 'newest' | 'price_asc' | 'price_desc' | 'promo';
 
 const StorefrontContent: React.FC = () => {
   const { products, isAdminAuthenticated, settings } = useStore();
-  const { addToCart } = useCart();
+  const { addToCart, isCartOpen } = useCart();
   const { t, language } = useLanguage();
   const { activeTheme, previewThemeId, stopPreview, setTheme } = useTheme();
 
@@ -84,6 +86,7 @@ const StorefrontContent: React.FC = () => {
   const [routeProductParam, setRouteProductParam] = useState<string | null>(() =>
     getProductParamFromLocation()
   );
+  const [isUnknownRoute, setIsUnknownRoute] = useState<boolean>(() => isUnknownLocationPath());
   const [isHydratingRoute, setIsHydratingRoute] = useState<boolean>(() =>
     Boolean(getProductParamFromLocation())
   );
@@ -99,6 +102,7 @@ const StorefrontContent: React.FC = () => {
     const syncRoute = () => {
       const prodParam = getProductParamFromLocation();
       setRouteProductParam(prodParam);
+      setIsUnknownRoute(isUnknownLocationPath());
       if (!prodParam) {
         const catParam = getCategoryParamFromLocation();
         setSelectedCategoryState(catParam || 'all');
@@ -130,18 +134,46 @@ const StorefrontContent: React.FC = () => {
     return () => clearTimeout(timer);
   }, [routeProductParam, activeProduct]);
 
-  // Update browser document title dynamically for product & category landing pages
+  // Synchronize dynamic SEO metadata, Canonical URLs, Open Graph/Twitter cards, and Schema.org JSON-LD
   useEffect(() => {
-    if (typeof document === 'undefined') return;
-    const baseName = settings.storeName || 'TOP LAPTOP';
-    if (activeProduct) {
-      document.title = `${activeProduct.name} — ${baseName}`;
-    } else if (selectedCategory !== 'all') {
-      document.title = `${getCategoryLabel(selectedCategory as Product['category'], language)} — ${baseName}`;
-    } else {
-      document.title = `${baseName} — Premier Computer & Tech Store in Algeria`;
-    }
-  }, [activeProduct, selectedCategory, language, settings.storeName]);
+    const activeCat: Product['category'] | null =
+      !routeProductParam && !isUnknownRoute && selectedCategory !== 'all'
+        ? (selectedCategory as Product['category'])
+        : null;
+    const isNotFound =
+      isUnknownRoute || Boolean(routeProductParam && !isHydratingRoute && !activeProduct);
+    const isPrivateOverlay = Boolean(
+      isAdminLoginOpen || isCheckoutOpen || isCartOpen || isTrackingOpen || confirmedOrder
+    );
+
+    updateSeoMetadata({
+      product: activeProduct,
+      allProducts: products,
+      category: activeCat,
+      categoryLabel: activeCat ? getCategoryLabel(activeCat, language) : '',
+      language,
+      settings,
+      isNotFound,
+      isAdminView: Boolean(isAdminViewOpen && isAdminAuthenticated),
+      isPrivateOverlay,
+    });
+  }, [
+    activeProduct,
+    products,
+    selectedCategory,
+    routeProductParam,
+    isUnknownRoute,
+    isHydratingRoute,
+    language,
+    settings,
+    isAdminViewOpen,
+    isAdminAuthenticated,
+    isAdminLoginOpen,
+    isCheckoutOpen,
+    isCartOpen,
+    isTrackingOpen,
+    confirmedOrder,
+  ]);
 
   const isFirstRenderRef = useRef(true);
   useEffect(() => {

@@ -1,5 +1,6 @@
 import type { CustomerClientType, CustomerRecord, Language } from '../types';
 import {
+  clearCloudSession,
   getCloudAuthHeaders,
   getCloudAuthKey,
   idbGet,
@@ -93,6 +94,11 @@ export async function fetchCustomersFromDatabase(): Promise<{
       signal: controller.signal,
     });
     clearTimeout(timer);
+
+    if (res.status === 401 && !isLocalDevHost()) {
+      clearCloudSession(true);
+      return { customers: [], source: 'local-offline' };
+    }
 
     if (res.ok) {
       const contentType = res.headers.get('content-type') || '';

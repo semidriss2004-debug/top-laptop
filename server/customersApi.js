@@ -80,13 +80,33 @@ function readJsonBody(req) {
   });
 }
 
-function sendJson(res, status, payload) {
+const ALLOWED_ORIGINS = new Set([
+  'https://top-laptop.vercel.app',
+  'https://top-laptop-dz-store.netlify.app',
+  'http://localhost:3000',
+  'http://localhost:5173',
+  'http://127.0.0.1:3000',
+  'http://127.0.0.1:5173',
+]);
+
+function buildCorsHeaders(req) {
+  const origin = String(req.headers?.origin || '').trim().replace(/\/+$/, '');
+  const base = {
+    Vary: 'Origin',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization, X-Store-Session',
+  };
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    return { ...base, 'Access-Control-Allow-Origin': origin };
+  }
+  return base;
+}
+
+function sendJson(res, status, payload, req) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Accept, X-Store-Key',
+    ...buildCorsHeaders(req || {}),
   });
   res.end(JSON.stringify(payload));
 }
@@ -100,12 +120,14 @@ export async function handleCustomersApiRequest(req, res, projectRoot) {
     return false;
   }
 
+  const origin = String(req.headers?.origin || '').trim().replace(/\/+$/, '');
+  if (origin && !ALLOWED_ORIGINS.has(origin)) {
+    sendJson(res, 403, { ok: false, error: 'Forbidden origin' }, req);
+    return true;
+  }
+
   if (req.method === 'OPTIONS') {
-    res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Accept, X-Store-Key',
-    });
+    res.writeHead(204, buildCorsHeaders(req));
     res.end();
     return true;
   }
@@ -120,13 +142,13 @@ export async function handleCustomersApiRequest(req, res, projectRoot) {
       if (targetId) {
         const found = customers.find((c) => c.id === targetId);
         if (!found) {
-          sendJson(res, 404, { ok: false, error: 'Customer not found' });
+          sendJson(res, 404, { ok: false, error: 'Customer not found' }, req);
           return true;
         }
-        sendJson(res, 200, { ok: true, source: 'server-json-db', customer: found });
+        sendJson(res, 200, { ok: true, source: 'server-json-db', customer: found }, req);
         return true;
       }
-      sendJson(res, 200, { ok: true, source: 'server-json-db', customers });
+      sendJson(res, 200, { ok: true, source: 'server-json-db', customers }, req);
       return true;
     }
 
@@ -134,7 +156,7 @@ export async function handleCustomersApiRequest(req, res, projectRoot) {
       const body = await readJsonBody(req);
       const errors = validateCustomerPayload(body);
       if (errors.length > 0) {
-        sendJson(res, 400, { ok: false, error: errors[0], errors });
+        sendJson(res, 400, { ok: false, error: errors[0], errors }, req);
         return true;
       }
 
@@ -158,7 +180,7 @@ export async function handleCustomersApiRequest(req, res, projectRoot) {
 
       const nextCustomers = [newCustomer, ...customers];
       writeCustomersDb(dbPath, nextCustomers);
-      sendJson(res, 201, { ok: true, source: 'server-json-db', customer: newCustomer, customers: nextCustomers });
+      sendJson(res, 201, { ok: true, source: 'server-json-db', customer: newCustomer, customers: nextCustomers }, req);
       return true;
     }
 
@@ -166,14 +188,14 @@ export async function handleCustomersApiRequest(req, res, projectRoot) {
       const body = await readJsonBody(req);
       const errors = validateCustomerPayload(body);
       if (errors.length > 0) {
-        sendJson(res, 400, { ok: false, error: errors[0], errors });
+        sendJson(res, 400, { ok: false, error: errors[0], errors }, req);
         return true;
       }
 
       const customers = readCustomersDb(dbPath);
       const idx = customers.findIndex((c) => c.id === targetId);
       if (idx === -1) {
-        sendJson(res, 404, { ok: false, error: 'Customer not found' });
+        sendJson(res, 404, { ok: false, error: 'Customer not found' }, req);
         return true;
       }
 
@@ -197,7 +219,7 @@ export async function handleCustomersApiRequest(req, res, projectRoot) {
       const nextCustomers = [...customers];
       nextCustomers[idx] = updated;
       writeCustomersDb(dbPath, nextCustomers);
-      sendJson(res, 200, { ok: true, source: 'server-json-db', customer: updated, customers: nextCustomers });
+      sendJson(res, 200, { ok: true, source: 'server-json-db', customer: updated, customers: nextCustomers }, req);
       return true;
     }
 
@@ -205,22 +227,27 @@ export async function handleCustomersApiRequest(req, res, projectRoot) {
       const customers = readCustomersDb(dbPath);
       const exists = customers.some((c) => c.id === targetId);
       if (!exists) {
-        sendJson(res, 404, { ok: false, error: 'Customer not found' });
+        sendJson(res, 404, { ok: false, error: 'Customer not found' }, req);
         return true;
       }
       const nextCustomers = customers.filter((c) => c.id !== targetId);
       writeCustomersDb(dbPath, nextCustomers);
-      sendJson(res, 200, { ok: true, source: 'server-json-db', id: targetId, customers: nextCustomers });
+      sendJson(res, 200, { ok: true, source: 'server-json-db', id: targetId, customers: nextCustomers }, req);
       return true;
     }
 
-    sendJson(res, 405, { ok: false, error: 'Method not allowed' });
+    sendJson(res, 405, { ok: false, error: 'Method not allowed' }, req);
     return true;
   } catch (err) {
-    sendJson(res, 500, {
-      ok: false,
-      error: err instanceof Error ? err.message : 'Server database error',
-    });
+    sendJson(
+      res,
+      500,
+      {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Server database error',
+      },
+      req
+    );
     return true;
   }
 }

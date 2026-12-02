@@ -31,9 +31,13 @@ import {
   idbGet,
   idbSet,
   safeLocalStorageSet,
-  setCloudAuthKey,
+  getCloudAuthKey,
+  clearCloudSession,
   verifyCloudPasscode,
   setOnCloudUnauthorized,
+  clearSensitiveAdminCache,
+  stripEmployeeSecrets,
+  stripEmployeesListSecrets,
 } from '../services/storage';
 import {
   isLegacyDemoPhone,
@@ -144,6 +148,7 @@ interface StoreContextType {
   isAdminAuthenticated: boolean;
   
   // Auth & RBAC
+  lastAuthError: string | null;
   hasPermission: (permission: EmployeePermission) => boolean;
   loginEmployee: (passcode: string) => Promise<Employee | null>;
   logoutEmployee: () => void;
@@ -237,61 +242,7 @@ interface StoreContextType {
 
 const StoreContext = createContext<StoreContextType | undefined>(undefined);
 
-const DEFAULT_SAMPLE_ORDERS: Order[] = [
-  {
-    id: 'TL-8941',
-    bonDeLivraisonRef: 'BL-2026-8941',
-    customerName: 'Mohamed Amine Larbi',
-    customerPhone: '0555 44 33 22',
-    wilaya: { code: 16, nameFr: '16 - Alger', nameAr: '16 - الجزائر' },
-    commune: { nameFr: 'Hydra', nameAr: 'حيدرة' },
-    address: '12 Boulevard des Martyrs, Hydra',
-    deliveryCompanyId: 'yalidine',
-    deliveryCompanyName: 'Yalidine Express',
-    deliveryMethod: 'home',
-    shippingTrackingNumber: 'YAL-8941-DZ',
-    items: [
-      {
-        productId: 'tl-rog-strix-g16',
-        sku: 'TL-ASUS-G16-4070-01',
-        barcode: '6931234560012',
-        name: 'ASUS ROG Strix G16 (2024)',
-        priceDZD: 245000,
-        purchasePriceDZD: 215000,
-        quantity: 1,
-        image: 'https://images.unsplash.com/photo-1603302576837-37561b2e2302?auto=format&fit=crop&w=1000&q=80'
-      }
-    ],
-    subtotalDZD: 245000,
-    deliveryFeeDZD: 550,
-    totalDZD: 245550,
-    totalPurchaseCostDZD: 215000,
-    netProfitDZD: 30000,
-    paymentMethod: 'cod',
-    paymentStatus: 'pending',
-    status: 'shipped',
-    statusHistory: [
-      {
-        status: 'new',
-        changedAt: new Date(Date.now() - 3600000 * 48).toISOString(),
-        changedBy: 'Client Web'
-      },
-      {
-        status: 'confirmed',
-        changedAt: new Date(Date.now() - 3600000 * 24).toISOString(),
-        changedBy: 'Karim Bencherif'
-      },
-      {
-        status: 'shipped',
-        changedAt: new Date(Date.now() - 3600000 * 12).toISOString(),
-        changedBy: 'Yacine Merah',
-        note: 'Colis remis à Yalidine Express'
-      }
-    ],
-    notes: 'Appeler avant livraison svp',
-    createdAt: new Date(Date.now() - 3600000 * 48).toISOString()
-  }
-];
+const DEFAULT_SAMPLE_ORDERS: Order[] = [];
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // 1. Products (Fixed: never reset if categories are edited or deleted)
@@ -338,17 +289,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return INITIAL_DELIVERY_COMPANIES;
   });
 
-  // 4. Employees & RBAC (with non-destructive migration for document permissions)
+  // 4. Employees & RBAC (only hydrated when an active unexpired session token exists; never stores passcodes)
   const [employees, setEmployees] = useState<Employee[]>(() => {
+    if (!getCloudAuthKey()) {
+      return INITIAL_EMPLOYEES;
+    }
     try {
       const saved = localStorage.getItem('top_laptop_employees');
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const { employees: migrated, changed } = migrateEmployeesDocPermissions(parsed);
-          if (changed) {
-            safeLocalStorageSet('top_laptop_employees', migrated);
-          }
+          const clean = stripEmployeesListSecrets(parsed);
+          const { employees: migrated } = migrateEmployeesDocPermissions(clean);
+          safeLocalStorageSet('top_laptop_employees', migrated);
           return migrated;
         }
       }
@@ -358,15 +311,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return INITIAL_EMPLOYEES;
   });
 
-  // Current session employee
+  // Current session employee (requires an active unexpired session token in sessionStorage)
   const [currentEmployee, setCurrentEmployee] = useState<Employee | null>(() => {
+    if (!getCloudAuthKey()) {
+      try {
+        localStorage.removeItem('top_laptop_current_employee');
+      } catch {
+        // ignore
+      }
+      return null;
+    }
     try {
       const saved = localStorage.getItem('top_laptop_current_employee');
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed) {
-          const { employees: migrated } = migrateEmployeesDocPermissions([parsed]);
-          return migrated[0] || parsed;
+          const clean = stripEmployeeSecrets(parsed);
+          const { employees: migrated } = migrateEmployeesDocPermissions([clean]);
+          const resolved = stripEmployeeSecrets(migrated[0] || clean);
+          safeLocalStorageSet('top_laptop_current_employee', resolved);
+          return resolved;
         }
       }
     } catch (e) {
@@ -374,6 +338,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     return null;
   });
+
+  const [lastAuthError, setLastAuthError] = useState<string | null>(null);
 
   // 5. Orders
   const [orders, setOrders] = useState<Order[]>(() => {
@@ -400,35 +366,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch (e) {
       console.error(e);
     }
-    return [
-      {
-        id: 'mov-1',
-        productId: 'tl-rog-strix-g16',
-        productName: 'ASUS ROG Strix G16 (2024)',
-        sku: 'TL-ASUS-G16-4070-01',
-        type: 'in_restock',
-        quantityChange: 8,
-        previousStock: 0,
-        newStock: 8,
-        reason: 'Arrivage conteneur officiel ASUS France',
-        performedBy: 'Karim Bencherif',
-        createdAt: new Date(Date.now() - 3600000 * 72).toISOString()
-      },
-      {
-        id: 'mov-2',
-        productId: 'tl-rog-strix-g16',
-        productName: 'ASUS ROG Strix G16 (2024)',
-        sku: 'TL-ASUS-G16-4070-01',
-        type: 'out_sale',
-        quantityChange: -1,
-        previousStock: 8,
-        newStock: 7,
-        orderId: 'TL-8941',
-        reason: 'Vente commande TL-8941',
-        performedBy: 'Système',
-        createdAt: new Date(Date.now() - 3600000 * 24).toISOString()
-      }
-    ];
+    return [];
   });
 
   // 7. Activity Logs
@@ -442,16 +380,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch (e) {
       console.error(e);
     }
-    return [
-      {
-        id: 'act-1',
-        employeeName: 'Karim Bencherif',
-        employeeRole: 'SUPER_ADMIN',
-        action: 'LOGIN',
-        details: 'Connexion réussie à l\'espace administrateur',
-        timestamp: new Date().toISOString()
-      }
-    ];
+    return [];
   });
 
   // 8. Backups
@@ -563,13 +492,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCustomersDbSource(res.source);
   }, []);
 
-  // Keep browser document title synced with storeName
-  useEffect(() => {
-    if (typeof document !== 'undefined' && settings.storeName) {
-      document.title = `${settings.storeName} — Premier Computer & Tech Store in Algeria`;
-    }
-  }, [settings.storeName]);
-
   const refreshFromCloud = React.useCallback(async () => {
     const remote = await fetchAllCloudAndLocalState(true);
     if (Array.isArray(remote.products)) {
@@ -602,7 +524,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setDeliveryCompanies(remote.deliveryCompanies);
     }
     if (Array.isArray(remote.employees) && remote.employees.length > 0) {
-      const { employees: migrated } = migrateEmployeesDocPermissions(remote.employees);
+      const { employees: migrated } = migrateEmployeesDocPermissions(
+        stripEmployeesListSecrets(remote.employees)
+      );
       setEmployees(migrated);
     }
     if (Array.isArray(remote.orders)) {
@@ -651,7 +575,30 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     idbGet<DatabaseBackup[]>('backups').then((savedBackups) => {
       if (isMounted && Array.isArray(savedBackups)) {
-        setBackups(savedBackups);
+        let scrubbed = false;
+        const cleanBackups = savedBackups.map((b) => {
+          try {
+            const snap = JSON.parse(b.dataJson);
+            if (
+              Array.isArray(snap.employees) &&
+              snap.employees.some(
+                (e: Record<string, unknown>) =>
+                  e && typeof e === 'object' && ('passcode' in e || 'passcodeHash' in e)
+              )
+            ) {
+              scrubbed = true;
+              snap.employees = stripEmployeesListSecrets(snap.employees);
+              return { ...b, dataJson: JSON.stringify(snap) };
+            }
+          } catch {
+            // keep malformed backup untouched
+          }
+          return b;
+        });
+        setBackups(cleanBackups);
+        if (scrubbed) {
+          idbSet('backups', cleanBackups).catch(() => {});
+        }
       }
     });
 
@@ -700,61 +647,96 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [employees, currentEmployee]);
 
-  // Clear stale session automatically if cloud rejects stored passcode
+  // Clear stale session automatically if session expires or server rejects token
   useEffect(() => {
     setOnCloudUnauthorized(() => {
       setCurrentEmployee(null);
-      localStorage.removeItem('top_laptop_current_employee');
+      setEmployees([]);
+      clearSensitiveAdminCache();
     });
     return () => setOnCloudUnauthorized(null);
   }, []);
 
   // RBAC Permission Checker
   const hasPermission = (permission: EmployeePermission): boolean => {
-    if (!currentEmployee) return false;
+    if (!currentEmployee || !getCloudAuthKey()) return false;
     if (currentEmployee.role === 'SUPER_ADMIN') return true;
     return currentEmployee.customPermissions?.includes(permission) || false;
   };
 
   const loginEmployee = async (passcode: string): Promise<Employee | null> => {
     const trimmed = passcode.trim();
-    if (!trimmed) return null;
-
-    const cloudCheck = await verifyCloudPasscode(trimmed);
-    if (cloudCheck.status === 'unauthorized') {
+    if (!trimmed) {
+      setLastAuthError("Code d'accès requis.");
       return null;
     }
 
-    let candidateList = employees;
-    if (cloudCheck.status === 'authorized' && cloudCheck.employees.length > 0) {
-      const { employees: migrated } = migrateEmployeesDocPermissions(cloudCheck.employees);
-      candidateList = migrated;
-      setEmployees(migrated);
-      safeLocalStorageSet('top_laptop_employees', migrated);
-      idbSet('employees', migrated);
+    const cloudCheck = await verifyCloudPasscode(trimmed);
+    if (cloudCheck.status === 'rate_limited') {
+      const mins = Math.max(1, Math.ceil(cloudCheck.retryAfterSeconds / 60));
+      setLastAuthError(
+        `Trop de tentatives échouées. Compte temporairement verrouillé (${mins} min).`
+      );
+      return null;
+    }
+    if (cloudCheck.status === 'misconfigured') {
+      setLastAuthError(cloudCheck.error);
+      return null;
+    }
+    if (cloudCheck.status !== 'authorized') {
+      setLastAuthError(
+        cloudCheck.status === 'unreachable'
+          ? 'Serveur d’authentification indisponible. Vérifiez votre connexion.'
+          : "Code d'accès incorrect ou compte suspendu."
+      );
+      return null;
     }
 
-    const found = candidateList.find(e => e.isActive && e.passcode === trimmed);
-    if (found) {
-      setCloudAuthKey(trimmed);
-      const updated = { ...found, lastLoginAt: new Date().toISOString() };
-      setCurrentEmployee(updated);
-      safeLocalStorageSet('top_laptop_current_employee', updated);
-      logActivity('LOGIN', `Connexion de l'employé ${found.name} (${found.role})`);
-      refreshFromCloud().catch(() => {});
-      refreshCustomersFromDb().catch(() => {});
-      return updated;
+    setLastAuthError(null);
+    const rawList =
+      cloudCheck.employees.length > 0
+        ? cloudCheck.employees
+        : cloudCheck.employee
+        ? [cloudCheck.employee]
+        : [];
+    const { employees: migrated } = migrateEmployeesDocPermissions(
+      stripEmployeesListSecrets(rawList)
+    );
+    const matched =
+      migrated.find((e) => e.id === cloudCheck.employee?.id) ||
+      (cloudCheck.employee ? stripEmployeeSecrets(cloudCheck.employee) : migrated[0]);
+
+    if (!matched || matched.isActive === false) {
+      clearCloudSession(false);
+      setLastAuthError("Code d'accès incorrect ou compte suspendu.");
+      return null;
     }
-    return null;
+
+    setEmployees(migrated);
+    safeLocalStorageSet('top_laptop_employees', migrated);
+    idbSet('employees', migrated);
+
+    const updated = stripEmployeeSecrets({
+      ...matched,
+      lastLoginAt: new Date().toISOString(),
+    });
+    setCurrentEmployee(updated);
+    safeLocalStorageSet('top_laptop_current_employee', updated);
+    await refreshFromCloud().catch(() => {});
+    refreshCustomersFromDb().catch(() => {});
+    logActivity('LOGIN', `Connexion de l'employé ${updated.name} (${updated.role})`);
+    return updated;
   };
 
   const logoutEmployee = () => {
     if (currentEmployee) {
       logActivity('LOGOUT', `Déconnexion de l'employé ${currentEmployee.name}`);
     }
-    setCloudAuthKey(null);
+    setLastAuthError(null);
     setCurrentEmployee(null);
-    localStorage.removeItem('top_laptop_current_employee');
+    setEmployees([]);
+    clearCloudSession(false);
+    refreshFromCloud().catch(() => {});
   };
 
   // Product CRUD with automatic Profit Calculations & Immediate Cloud + IndexedDB Persistence
@@ -1120,48 +1102,58 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   };
 
-  // Employee Management
+  // Employee Management (passcode is transmitted write-only to server for PBKDF2 hashing; never stored client-side)
   const addEmployee = (empData: Omit<Employee, 'id' | 'createdAt'>) => {
-    const newEmp: Employee = {
+    const newEmpWithSecret: Employee = {
       ...empData,
       id: 'emp-' + Date.now().toString(36),
       createdAt: new Date().toISOString()
     };
+    const sanitizedNewEmp = stripEmployeeSecrets(newEmpWithSecret);
     setEmployees(prev => {
-      const next = [...prev, newEmp];
-      persistStoreKey('employees', next, true);
-      return next;
+      const cleanPrev = stripEmployeesListSecrets(prev);
+      persistStoreKey('employees', [...cleanPrev, newEmpWithSecret], true);
+      return [...cleanPrev, sanitizedNewEmp];
     });
-    logActivity('EMPLOYEE_UPDATE', `Création du compte employé ${newEmp.name} (${newEmp.role})`, newEmp.id);
+    logActivity('EMPLOYEE_UPDATE', `Création du compte employé ${sanitizedNewEmp.name} (${sanitizedNewEmp.role})`, sanitizedNewEmp.id);
   };
 
   const updateEmployee = (id: string, updated: Partial<Employee>) => {
     setEmployees(prev => {
-      const next = prev.map(e => (e.id === id ? { ...e, ...updated } : e));
-      persistStoreKey('employees', next, true);
-      return next;
+      const payloadForServer = prev.map(e => {
+        const cleanExisting = stripEmployeeSecrets(e);
+        if (e.id !== id) return cleanExisting;
+        const merged = { ...cleanExisting, ...updated };
+        if (!updated.passcode || !updated.passcode.trim()) {
+          delete merged.passcode;
+        }
+        return merged;
+      });
+      persistStoreKey('employees', payloadForServer, true);
+      return stripEmployeesListSecrets(payloadForServer);
     });
     logActivity('EMPLOYEE_UPDATE', `Modification du compte employé ${id}`, id);
   };
 
   const deleteEmployee = (id: string) => {
     setEmployees(prev => {
-      const next = prev.filter(e => e.id !== id);
+      const next = stripEmployeesListSecrets(prev.filter(e => e.id !== id));
       persistStoreKey('employees', next, true);
       return next;
     });
     logActivity('EMPLOYEE_UPDATE', `Suppression du compte employé ${id}`, id);
   };
 
-  // Backup & Recovery System
+  // Backup & Recovery System (never exports employee passcodes or hashes)
   const createDatabaseBackup = (): DatabaseBackup => {
+    const sanitizedEmployees = stripEmployeesListSecrets(employees);
     const snapshot = {
       timestamp: new Date().toISOString(),
       products,
       orders,
       wilayas,
       deliveryCompanies,
-      employees,
+      employees: sanitizedEmployees,
       inventoryMovements,
       settings,
       commercialDocuments,
@@ -1205,7 +1197,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setOrders(parsed.orders);
         if (parsed.wilayas) setWilayas(parsed.wilayas);
         if (parsed.deliveryCompanies) setDeliveryCompanies(parsed.deliveryCompanies);
-        if (parsed.employees) setEmployees(migrateEmployeesDocPermissions(parsed.employees).employees);
+        const restoredEmployees = parsed.employees
+          ? migrateEmployeesDocPermissions(stripEmployeesListSecrets(parsed.employees)).employees
+          : undefined;
+        if (restoredEmployees) setEmployees(restoredEmployees);
         if (parsed.inventoryMovements) setInventoryMovements(parsed.inventoryMovements);
         if (parsed.settings) setSettings(parsed.settings);
         if (Array.isArray(parsed.commercialDocuments)) {
@@ -1223,7 +1218,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           orders: parsed.orders,
           wilayas: parsed.wilayas,
           deliveryCompanies: parsed.deliveryCompanies,
-          employees: parsed.employees ? migrateEmployeesDocPermissions(parsed.employees).employees : undefined,
+          employees: restoredEmployees,
           inventoryMovements: parsed.inventoryMovements,
           settings: parsed.settings,
           commercialDocuments: Array.isArray(parsed.commercialDocuments)
@@ -1312,17 +1307,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const resetToDemoCatalog = () => {
-    setProducts(INITIAL_PRODUCTS);
-    setWilayas(INITIAL_69_WILAYAS);
-    setDeliveryCompanies(INITIAL_DELIVERY_COMPANIES);
-    setEmployees(INITIAL_EMPLOYEES);
-    persistStoreBatch({
-      products: INITIAL_PRODUCTS,
-      wilayas: INITIAL_69_WILAYAS,
-      deliveryCompanies: INITIAL_DELIVERY_COMPANIES,
-      employees: INITIAL_EMPLOYEES,
-    });
-    logActivity('PRODUCT_UPDATE', 'Réinitialisation complète du catalogue et données de démonstration');
+    // Production safety guard: Netlify Blobs is the source of truth — never overwrite cloud data with client fallbacks.
+    refreshFromCloud().catch(() => {});
   };
 
   // ==========================================
@@ -1771,7 +1757,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         backups,
         settings,
         currentEmployee,
-        isAdminAuthenticated: !!(currentEmployee && currentEmployee.isActive),
+        isAdminAuthenticated: Boolean(currentEmployee && currentEmployee.isActive && getCloudAuthKey()),
+        lastAuthError,
         hasPermission,
         loginEmployee,
         logoutEmployee,

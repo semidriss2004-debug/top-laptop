@@ -106,19 +106,31 @@ async function main() {
     products = parseInitialProductsFallback();
   }
 
-  // Deduplicate by ID and exclude any invalid entries
+  // Deduplicate by ID, restrict to valid active public products, and guard against duplicate <loc> URLs
+  const validCategorySet = new Set(PUBLIC_CATEGORIES);
   const seenIds = new Set();
   const publicProducts = [];
   for (const p of products) {
-    if (!p || !p.id || !p.name || seenIds.has(p.id)) continue;
+    if (!p || typeof p.id !== 'string' || !p.id.trim() || typeof p.name !== 'string' || !p.name.trim()) {
+      continue;
+    }
+    if (seenIds.has(p.id)) continue;
+    if (p.category && !validCategorySet.has(p.category)) continue;
+    if (p.status === 'out_of_stock' && Number(p.stock) <= 0) continue;
     seenIds.add(p.id);
     publicProducts.push(p);
   }
 
+  const seenLocs = new Set();
   const urls = [];
+  const pushUniqueUrl = (entry) => {
+    if (seenLocs.has(entry.loc)) return;
+    seenLocs.add(entry.loc);
+    urls.push(entry);
+  };
 
   // 1. Homepage
-  urls.push({
+  pushUniqueUrl({
     loc: `${SITE_ORIGIN}/`,
     lastmod: today,
     changefreq: 'daily',
@@ -127,7 +139,7 @@ async function main() {
 
   // 2. Public Category Pages
   for (const cat of PUBLIC_CATEGORIES) {
-    urls.push({
+    pushUniqueUrl({
       loc: `${SITE_ORIGIN}/category/${encodeURIComponent(cat)}`,
       lastmod: today,
       changefreq: 'daily',
@@ -135,10 +147,10 @@ async function main() {
     });
   }
 
-  // 3. Public Product Landing Pages
+  // 3. Active Public Product Landing Pages
   for (const prod of publicProducts) {
     const slug = buildProductSlug(prod, publicProducts);
-    urls.push({
+    pushUniqueUrl({
       loc: `${SITE_ORIGIN}/product/${slug}`,
       lastmod: toW3CDate(prod.updatedAt || prod.createdAt, today),
       changefreq: 'weekly',

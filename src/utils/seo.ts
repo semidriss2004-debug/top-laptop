@@ -1,9 +1,112 @@
-import type { Product, ProductCategory } from '../types';
+import type { Language, Product, ProductCategory, StoreSettings } from '../types';
+import { getEffectiveSiteConfig } from '../config/siteConfig';
+import { getCategoryLabel } from './productRecommendations';
+import { buildProductSlug } from './productRouting';
 
-const SITE_ORIGIN = 'https://top-laptop.vercel.app';
-const DEFAULT_TITLE = 'TOP LAPTOP | Laptops, Computers & Accessories in Algeria';
-const DEFAULT_DESCRIPTION =
-  'Shop laptops, desktop computers, components, printers and accessories in Algeria. Discover technology products at TOP LAPTOP with delivery across Algeria.';
+export const SITE_ORIGIN = 'https://top-laptop.vercel.app';
+
+const DEFAULT_TITLES: Record<Language, (brand: string) => string> = {
+  fr: (brand) => `${brand} | Ordinateurs Portables, Composants & Accessoires en Algérie`,
+  ar: (brand) => `${brand} | أجهزة الكمبيوتر المحمولة، المكونات والملحقات في الجزائر`,
+};
+
+const DEFAULT_DESCRIPTIONS: Record<Language, (brand: string) => string> = {
+  fr: (brand) =>
+    `Catalogue d'ordinateurs portables, PC de bureau, composants, imprimantes, logiciels et accessoires informatiques chez ${brand} en Algérie.`,
+  ar: (brand) =>
+    `كتالوج أجهزة الكمبيوتر المحمولة والمكتبية ومكونات الحاسوب والطابعات والبرامج والملحقات التقنية لدى ${brand} في الجزائر.`,
+};
+
+const CATEGORY_SEO_COPY: Record<
+  ProductCategory,
+  {
+    titleFr: string;
+    titleAr: string;
+    descFr: string;
+    descAr: string;
+  }
+> = {
+  gaming: {
+    titleFr: 'PC Portables Gaming & e-Sport',
+    titleAr: 'حواسيب الألعاب المحمولة Gaming',
+    descFr:
+      'Consultez les ordinateurs portables gaming et configurations dédiées au jeu disponibles dans le catalogue.',
+    descAr:
+      'تصفح أجهزة الكمبيوتر المحمولة المخصصة للألعاب المتوفرة في الكتالوج مع المواصفات والأسعار.',
+  },
+  professional: {
+    titleFr: 'PC Portables Créateurs & Stations de Travail',
+    titleAr: 'حواسيب محمولة لصناع المحتوى والعمل الاحترافي',
+    descFr:
+      'Découvrez les ordinateurs portables et stations de travail destinés à la création, au montage et aux usages professionnels.',
+    descAr:
+      'استعرض الحواسيب المحمولة ومحطات العمل الموجهة للتصميم والمونتاج والاستخدام المهني.',
+  },
+  business: {
+    titleFr: 'PC Portables Bureautique & Entreprise',
+    titleAr: 'حواسيب الأعمال والمكاتب المحمولة',
+    descFr:
+      'Parcourez les ordinateurs portables conçus pour la bureautique, les études et le travail en entreprise.',
+    descAr:
+      'تصفح الحواسيب المحمولة المخصصة للأعمال المكتبية والدراسة والشركات المتوفرة في المتجر.',
+  },
+  laptops: {
+    titleFr: 'Ordinateurs Portables',
+    titleAr: 'أجهزة الكمبيوتر المحمولة',
+    descFr:
+      'Catalogue des ordinateurs portables disponibles avec fiches techniques détaillées, états et tarifs en DZD.',
+    descAr:
+      'قائمة الحواسيب المحمولة المتوفرة في المتجر مع البطاقات التقنية وحالة الجهاز والأسعار بالدينار.',
+  },
+  desktops: {
+    titleFr: 'PC de Bureau & Unités Centrales',
+    titleAr: 'أجهزة الكمبيوتر المكتبية والوحدات المركزية',
+    descFr:
+      'Découvrez les ordinateurs de bureau et unités centrales disponibles pour le travail ou la maison.',
+    descAr:
+      'اكتشف أجهزة الحاسوب المكتبية والوحدات المركزية المتوفرة للمكاتب والاستخدام المنزلي.',
+  },
+  accessories: {
+    titleFr: 'Accessoires & Périphériques Informatiques',
+    titleAr: 'ملحقات وإكسسوارات الكمبيوتر',
+    descFr:
+      'Consultez les accessoires informatiques et périphériques PC disponibles en catalogue.',
+    descAr:
+      'تصفح إكسسوارات الحاسوب والملحقات الطرفية المتوفرة حالياً في الكتالوج.',
+  },
+  components: {
+    titleFr: 'Composants PC, Mémoire RAM & Stockage SSD',
+    titleAr: 'مكونات الحاسوب، الذاكرة وأقراص التخزين',
+    descFr:
+      'Retrouvez les composants informatiques, mémoires vives et solutions de stockage disponibles.',
+    descAr:
+      'اعثر على قطع ومكونات الحاسوب وذواكر الوصول العشوائي ووحدات التخزين المتوفرة.',
+  },
+  printers: {
+    titleFr: 'Imprimantes & Scanners',
+    titleAr: 'الطابعات والماسحات الضوئية',
+    descFr:
+      'Parcourez les imprimantes, appareils multifonctions et équipements d’impression du catalogue.',
+    descAr:
+      'استعرض الطابعات والأجهزة متعددة الوظائف والماسحات الضوئية المتاحة في المتجر.',
+  },
+  software_digital: {
+    titleFr: 'Logiciels & Produits Numériques',
+    titleAr: 'البرامج والمنتجات الرقمية',
+    descFr:
+      'Consultez les logiciels professionnels, systèmes d’exploitation et outils numériques proposés au catalogue.',
+    descAr:
+      'اطلع على البرامج وأنظمة التشغيل والأدوات الرقمية المعروضة في الكتالوج.',
+  },
+  laptop_bags_cases: {
+    titleFr: 'Sacs à Dos, Sacoches & Housses pour PC Portable',
+    titleAr: 'حقائب الظهر وحقائب اليد وأغلفة الحواسيب المحمولة',
+    descFr:
+      'Découvrez les sacs à dos, sacoches et housses de transport pour ordinateurs portables de différentes tailles.',
+    descAr:
+      'تصفح حقائب الظهر وحقائب الكتف وأغلفة الحماية المخصصة للحواسيب المحمولة بمختلف المقاسات.',
+  },
+};
 
 function upsertMeta(attribute: 'name' | 'property', key: string, content: string): void {
   let element = document.head.querySelector<HTMLMetaElement>(`meta[${attribute}="${key}"]`);
@@ -12,7 +115,14 @@ function upsertMeta(attribute: 'name' | 'property', key: string, content: string
     element.setAttribute(attribute, key);
     document.head.appendChild(element);
   }
-  element.content = content;
+  if (element.content !== content) {
+    element.content = content;
+  }
+}
+
+function removeMeta(attribute: 'name' | 'property', key: string): void {
+  const element = document.head.querySelector<HTMLMetaElement>(`meta[${attribute}="${key}"]`);
+  element?.remove();
 }
 
 function upsertCanonical(url: string): void {
@@ -22,7 +132,9 @@ function upsertCanonical(url: string): void {
     element.rel = 'canonical';
     document.head.appendChild(element);
   }
-  element.href = url;
+  if (element.href !== url) {
+    element.href = url;
+  }
 }
 
 function upsertJsonLd(id: string, value: Record<string, unknown> | null): void {
@@ -31,10 +143,13 @@ function upsertJsonLd(id: string, value: Record<string, unknown> | null): void {
     existing?.remove();
     return;
   }
+  const serialized = JSON.stringify(value);
   const script = existing instanceof HTMLScriptElement ? existing : document.createElement('script');
   script.id = id;
   script.type = 'application/ld+json';
-  script.textContent = JSON.stringify(value);
+  if (script.textContent !== serialized) {
+    script.textContent = serialized;
+  }
   if (!existing) document.head.appendChild(script);
 }
 
@@ -42,205 +157,418 @@ function absoluteUrl(path: string): string {
   return new URL(path, SITE_ORIGIN).toString();
 }
 
-function cleanDescription(value: string, fallback: string): string {
-  const cleaned = value.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-  return (cleaned || fallback).slice(0, 300);
+function resolvePublicImageUrls(images?: string[]): string[] {
+  if (!Array.isArray(images)) return [];
+  return images
+    .filter((img): img is string => typeof img === 'string' && img.trim().length > 0 && !img.startsWith('data:'))
+    .map((img) => (img.startsWith('http://') || img.startsWith('https://') ? img : absoluteUrl(img)));
 }
 
-const CATEGORY_DESCRIPTIONS: Record<ProductCategory, { en: string; fr: string; ar: string }> = {
-  gaming: {
-    en: 'Explore gaming laptops and performance computers at TOP LAPTOP Algeria.',
-    fr: 'Découvrez les PC portables gaming et les ordinateurs performants chez TOP LAPTOP en Algérie.',
-    ar: 'اكتشف حواسيب الألعاب والأجهزة عالية الأداء لدى TOP LAPTOP في الجزائر.',
-  },
-  professional: {
-    en: 'Discover professional laptops and powerful computers for work at TOP LAPTOP Algeria.',
-    fr: 'Découvrez les ordinateurs portables professionnels chez TOP LAPTOP en Algérie.',
-    ar: 'اكتشف الحواسيب المحمولة الاحترافية للعمل لدى TOP LAPTOP في الجزائر.',
-  },
-  business: {
-    en: 'Shop reliable business laptops and computers for your workplace at TOP LAPTOP Algeria.',
-    fr: 'Trouvez des ordinateurs professionnels fiables chez TOP LAPTOP en Algérie.',
-    ar: 'تسوق حواسيب الأعمال الموثوقة لدى TOP LAPTOP في الجزائر.',
-  },
-  laptops: {
-    en: 'Browse laptops from leading brands at TOP LAPTOP, your computer store in Algeria.',
-    fr: 'Parcourez les ordinateurs portables des grandes marques chez TOP LAPTOP en Algérie.',
-    ar: 'تصفح الحواسيب المحمولة من أشهر العلامات لدى TOP LAPTOP في الجزائر.',
-  },
-  desktops: {
-    en: 'Explore desktop computers and PC systems at TOP LAPTOP Algeria.',
-    fr: 'Découvrez les ordinateurs de bureau et les PC chez TOP LAPTOP en Algérie.',
-    ar: 'اكتشف أجهزة الكمبيوتر المكتبية لدى TOP LAPTOP في الجزائر.',
-  },
-  accessories: {
-    en: 'Shop computer accessories and essential technology gear at TOP LAPTOP Algeria.',
-    fr: 'Achetez des accessoires informatiques et équipements chez TOP LAPTOP en Algérie.',
-    ar: 'تسوق ملحقات الكمبيوتر والتجهيزات التقنية لدى TOP LAPTOP في الجزائر.',
-  },
-  components: {
-    en: 'Find PC components and computer hardware at TOP LAPTOP Algeria.',
-    fr: 'Trouvez des composants et du matériel informatique chez TOP LAPTOP en Algérie.',
-    ar: 'اعثر على مكونات الحاسوب وقطع الكمبيوتر لدى TOP LAPTOP في الجزائر.',
-  },
-  printers: {
-    en: 'Discover printers and printing supplies at TOP LAPTOP Algeria.',
-    fr: 'Découvrez les imprimantes et consommables chez TOP LAPTOP en Algérie.',
-    ar: 'اكتشف الطابعات ومستلزماتها لدى TOP LAPTOP في الجزائر.',
-  },
-  software_digital: {
-    en: 'Explore software and digital products at TOP LAPTOP Algeria.',
-    fr: 'Découvrez les logiciels et produits numériques chez TOP LAPTOP en Algérie.',
-    ar: 'اكتشف البرامج والمنتجات الرقمية لدى TOP LAPTOP في الجزائر.',
-  },
-  laptop_bags_cases: {
-    en: 'Shop laptop bags, backpacks and protective cases at TOP LAPTOP Algeria.',
-    fr: 'Achetez des sacoches, sacs à dos et housses pour ordinateur chez TOP LAPTOP en Algérie.',
-    ar: 'تسوق حقائب الحواسيب وحقائب الظهر وأغطية الحماية لدى TOP LAPTOP في الجزائر.',
-  },
-};
+function truncateClean(text: string, maxLen = 165): string {
+  const cleaned = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  const sliced = cleaned.slice(0, maxLen - 1);
+  const lastSpace = sliced.lastIndexOf(' ');
+  return `${(lastSpace > 90 ? sliced.slice(0, lastSpace) : sliced).trim()}…`;
+}
 
-interface SeoInput {
+function buildUniqueProductDescription(product: Product, language: Language, brandName: string): string {
+  const isAr = language === 'ar';
+  const rawDesc =
+    (isAr
+      ? product.description?.ar || product.description?.fr
+      : product.description?.fr || product.description?.ar) || '';
+  const priceText = `${Number(product.priceDZD).toLocaleString('fr-DZ')} ${isAr ? 'دج' : 'DZD'}`;
+
+  const realSpecs: string[] = [];
+  if (product.isDigital && product.digitalDetails) {
+    if (product.digitalDetails.licenseType) realSpecs.push(product.digitalDetails.licenseType);
+    if (product.digitalDetails.duration) realSpecs.push(product.digitalDetails.duration);
+  } else if (product.category === 'laptop_bags_cases' && product.bagDetails) {
+    if (product.bagDetails.compatibleSizes?.length) {
+      realSpecs.push(product.bagDetails.compatibleSizes.join('/'));
+    }
+    if (product.bagDetails.material) realSpecs.push(product.bagDetails.material);
+  } else {
+    if (product.processor) realSpecs.push(product.processor);
+    if (product.ram) realSpecs.push(product.ram);
+    if (product.storage) realSpecs.push(product.storage);
+    if (product.gpu) realSpecs.push(product.gpu);
+  }
+
+  const specsSummary = realSpecs.filter(Boolean).slice(0, 3).join(' • ');
+  const trimmedDesc = rawDesc.trim();
+  const hasDistinctDescription =
+    Boolean(trimmedDesc) && trimmedDesc.toLowerCase() !== product.name.trim().toLowerCase();
+
+  if (isAr) {
+    const parts = [
+      `${product.name}${specsSummary ? ` (${specsSummary})` : ''}`,
+      `${priceText} لدى ${brandName}`,
+    ];
+    if (hasDistinctDescription) {
+      parts.push(trimmedDesc);
+    }
+    return truncateClean(parts.join(' — '), 165);
+  }
+
+  const parts = [
+    `${product.name}${specsSummary ? ` (${specsSummary})` : ''}`,
+    `${priceText} chez ${brandName}`,
+  ];
+  if (hasDistinctDescription) {
+    parts.push(trimmedDesc);
+  }
+  return truncateClean(parts.join(' — '), 165);
+}
+
+function buildUniqueProductTitle(product: Product, language: Language, brandName: string): string {
+  const shortSpec =
+    product.processor ||
+    product.digitalDetails?.licenseType ||
+    (product.bagDetails?.compatibleSizes?.length ? product.bagDetails.compatibleSizes.join('/') : '');
+  const includeSpec =
+    Boolean(shortSpec) &&
+    !product.name.toLowerCase().includes(shortSpec.toLowerCase()) &&
+    product.name.length + shortSpec.length < 52;
+
+  const suffix = language === 'ar' ? `${brandName} الجزائر` : brandName;
+  return includeSpec
+    ? `${product.name} (${shortSpec}) | ${suffix}`
+    : `${product.name} | ${suffix}`;
+}
+
+function toSchemaAvailability(product: Product): string {
+  if (product.stock > 0 && product.status !== 'out_of_stock') {
+    return 'https://schema.org/InStock';
+  }
+  if (product.status === 'preorder') {
+    return 'https://schema.org/PreOrder';
+  }
+  return 'https://schema.org/OutOfStock';
+}
+
+export interface SeoInput {
   product: Product | null;
+  allProducts: Product[];
   category: ProductCategory | null;
   categoryLabel: string;
-  language: 'fr' | 'ar';
-  storeName?: string;
-  storeDescription?: string;
+  language: Language;
+  settings?: Partial<StoreSettings> | null;
+  isNotFound?: boolean;
+  isAdminView?: boolean;
+  isPrivateOverlay?: boolean;
 }
 
 export function updateSeoMetadata(input: SeoInput): void {
-  const { product, category, categoryLabel, language, storeName } = input;
-  const brandName = storeName?.trim() || 'TOP LAPTOP';
+  if (typeof document === 'undefined') return;
+
+  const {
+    product,
+    allProducts,
+    category,
+    categoryLabel,
+    language,
+    settings,
+    isNotFound = false,
+    isAdminView = false,
+    isPrivateOverlay = false,
+  } = input;
+
+  const siteConfig = getEffectiveSiteConfig(settings);
+  const brandName = siteConfig.storeName?.trim() || 'TOP LAPTOP';
   const isArabic = language === 'ar';
   const locale = isArabic ? 'ar_DZ' : 'fr_DZ';
+  const alternateLocale = isArabic ? 'fr_DZ' : 'ar_DZ';
 
-  let title = DEFAULT_TITLE;
-  let description = DEFAULT_DESCRIPTION;
+  const defaultLogoUrl = absoluteUrl('/logo.svg');
+  let title = DEFAULT_TITLES[language](brandName);
+  let description = DEFAULT_DESCRIPTIONS[language](brandName);
   let path = '/';
-  let image = absoluteUrl('/logo.svg');
-  let pageType = 'website';
-  let structuredData: Record<string, unknown>[] = [];
+  let ogImage = defaultLogoUrl;
+  let ogImageAlt = brandName;
+  let pageType: 'website' | 'product' = 'website';
+
+  const storeId = `${SITE_ORIGIN}/#store`;
+  const websiteId = `${SITE_ORIGIN}/#website`;
+
+  const sameAsLinks = [
+    siteConfig.facebook,
+    siteConfig.instagram,
+    siteConfig.tiktok,
+    siteConfig.youtube,
+    siteConfig.linkedin,
+  ].filter((url): url is string => Boolean(url && /^https?:\/\//i.test(url)));
+
+  const storeSchemaNode: Record<string, unknown> = {
+    '@type': 'OnlineStore',
+    '@id': storeId,
+    name: brandName,
+    url: `${SITE_ORIGIN}/`,
+    logo: defaultLogoUrl,
+    image: defaultLogoUrl,
+    description: DEFAULT_DESCRIPTIONS[language](brandName),
+    currenciesAccepted: 'DZD',
+    areaServed: {
+      '@type': 'Country',
+      name: 'Algeria',
+    },
+    ...(siteConfig.phone ? { telephone: siteConfig.phone } : {}),
+    ...(siteConfig.email ? { email: siteConfig.email } : {}),
+    ...(siteConfig.address
+      ? {
+          address: {
+            '@type': 'PostalAddress',
+            streetAddress: siteConfig.address,
+            addressCountry: 'DZ',
+          },
+        }
+      : {}),
+    ...(sameAsLinks.length > 0 ? { sameAs: sameAsLinks } : {}),
+  };
+
+  const graphNodes: Record<string, unknown>[] = [storeSchemaNode];
 
   if (product) {
-    path = `/product/${encodeURIComponent(product.id)}`;
-    // Keep the canonical product URL aligned with the public slug used by the storefront.
-    const slug = product.name
-      .normalize('NFKD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '') || encodeURIComponent(product.id);
+    const slug = buildProductSlug(product, allProducts);
     path = `/product/${slug}`;
-    title = `${product.name} | ${brandName} Algeria`;
-    description = cleanDescription(
-      isArabic ? product.description?.ar || product.description?.fr || '' : product.description?.fr || product.description?.ar || '',
-      `${product.name} available at ${brandName}, your computer and technology store in Algeria.`,
-    );
-    image = product.images?.[0] || image;
+    title = buildUniqueProductTitle(product, language, brandName);
+    description = buildUniqueProductDescription(product, language, brandName);
+    const productPublicImages = resolvePublicImageUrls(product.images);
+    ogImage = productPublicImages[0] || defaultLogoUrl;
+    ogImageAlt = product.name;
     pageType = 'product';
 
-    const productSchema: Record<string, unknown> = {
-      '@context': 'https://schema.org',
+    const canonicalUrl = absoluteUrl(path);
+    const prodCatLabel = getCategoryLabel(product.category, language);
+
+    const productNode: Record<string, unknown> = {
       '@type': 'Product',
+      '@id': `${canonicalUrl}#product`,
       name: product.name,
       description,
       sku: product.sku || product.id,
-      image: (product.images || []).filter(Boolean),
-      brand: { '@type': 'Brand', name: product.brand },
-      category: product.category,
-      offers: {
-        '@type': 'Offer',
-        url: absoluteUrl(path),
-        priceCurrency: 'DZD',
-        price: Number(product.priceDZD).toFixed(2),
-        availability: product.stock > 0 && product.status === 'available'
-          ? 'https://schema.org/InStock'
-          : product.status === 'preorder'
-            ? 'https://schema.org/PreOrder'
-            : 'https://schema.org/OutOfStock',
-        itemCondition: product.condition === 'new'
+      mpn: product.sku || product.id,
+      ...(product.barcode && /^\d{13}$/.test(product.barcode.trim())
+        ? { gtin13: product.barcode.trim() }
+        : {}),
+      ...(productPublicImages.length > 0 ? { image: productPublicImages } : {}),
+      brand: {
+        '@type': 'Brand',
+        name: product.brand,
+      },
+      category: prodCatLabel,
+      itemCondition:
+        product.condition === 'new'
           ? 'https://schema.org/NewCondition'
           : 'https://schema.org/UsedCondition',
-        seller: { '@type': 'Organization', name: brandName, url: SITE_ORIGIN },
+      offers: {
+        '@type': 'Offer',
+        url: canonicalUrl,
+        priceCurrency: 'DZD',
+        price: Number(product.priceDZD),
+        availability: toSchemaAvailability(product),
+        itemCondition:
+          product.condition === 'new'
+            ? 'https://schema.org/NewCondition'
+            : 'https://schema.org/UsedCondition',
+        seller: { '@id': storeId },
       },
     };
-    structuredData.push(productSchema);
-  } else if (category) {
-    path = `/category/${encodeURIComponent(category)}`;
-    const categoryCopy = CATEGORY_DESCRIPTIONS[category];
-    description = isArabic ? categoryCopy.ar : isArabic ? categoryCopy.ar : categoryCopy.fr;
-    if (!isArabic && language !== 'fr') description = categoryCopy.en;
-    title = `${categoryLabel} | ${brandName} Algeria`;
-    structuredData.push({
-      '@context': 'https://schema.org',
-      '@type': 'CollectionPage',
-      name: title,
-      description,
-      url: absoluteUrl(path),
-      isPartOf: { '@type': 'WebSite', name: brandName, url: SITE_ORIGIN },
+
+    graphNodes.push(productNode);
+    graphNodes.push({
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        {
+          '@type': 'ListItem',
+          position: 1,
+          name: brandName,
+          item: absoluteUrl('/'),
+        },
+        {
+          '@type': 'ListItem',
+          position: 2,
+          name: prodCatLabel,
+          item: absoluteUrl(`/category/${encodeURIComponent(product.category)}`),
+        },
+        {
+          '@type': 'ListItem',
+          position: 3,
+          name: product.name,
+          item: canonicalUrl,
+        },
+      ],
     });
-  } else {
-    structuredData.push(
-      {
-        '@context': 'https://schema.org',
-        '@type': 'Organization',
-        name: brandName,
-        url: SITE_ORIGIN,
-        logo: absoluteUrl('/logo.svg'),
-        description: DEFAULT_DESCRIPTION,
-        areaServed: { '@type': 'Country', name: 'Algeria' },
-      },
-      {
-        '@context': 'https://schema.org',
-        '@type': 'WebSite',
-        name: brandName,
-        url: SITE_ORIGIN,
-        inLanguage: ['fr-DZ', 'ar-DZ'],
-      },
+
+    upsertMeta('property', 'product:price:amount', String(Number(product.priceDZD)));
+    upsertMeta('property', 'product:price:currency', 'DZD');
+    upsertMeta(
+      'property',
+      'product:availability',
+      product.stock > 0 && product.status !== 'out_of_stock' ? 'in stock' : 'out of stock'
     );
+    upsertMeta('property', 'product:condition', product.condition === 'new' ? 'new' : 'used');
+    upsertMeta('property', 'product:brand', product.brand);
+  } else {
+    removeMeta('property', 'product:price:amount');
+    removeMeta('property', 'product:price:currency');
+    removeMeta('property', 'product:availability');
+    removeMeta('property', 'product:condition');
+    removeMeta('property', 'product:brand');
+
+    if (isNotFound) {
+      title = isArabic
+        ? `الصفحة أو المنتج غير موجود | ${brandName}`
+        : `Page ou produit introuvable | ${brandName}`;
+      description = DEFAULT_DESCRIPTIONS[language](brandName);
+      path = '/';
+    } else if (category) {
+      path = `/category/${encodeURIComponent(category)}`;
+      const copy = CATEGORY_SEO_COPY[category];
+      const catProducts = allProducts.filter((p) => p.category === category);
+      const countNoteFr =
+        catProducts.length > 0 ? ` (${catProducts.length} produit(s) au catalogue)` : '';
+      const countNoteAr =
+        catProducts.length > 0 ? ` (${catProducts.length} منتج في الكتالوج)` : '';
+
+      title = isArabic
+        ? `${copy?.titleAr || categoryLabel} | ${brandName}`
+        : `${copy?.titleFr || categoryLabel} | ${brandName}`;
+      description = truncateClean(
+        isArabic
+          ? `${copy?.descAr || categoryLabel}${countNoteAr}`
+          : `${copy?.descFr || categoryLabel}${countNoteFr}`,
+        165
+      );
+
+      const firstCatImg = resolvePublicImageUrls(catProducts[0]?.images)[0];
+      if (firstCatImg) {
+        ogImage = firstCatImg;
+        ogImageAlt = categoryLabel;
+      }
+
+      const catCanonical = absoluteUrl(path);
+      graphNodes.push({
+        '@type': 'CollectionPage',
+        '@id': `${catCanonical}#collection`,
+        name: title,
+        description,
+        url: catCanonical,
+        inLanguage: isArabic ? 'ar-DZ' : 'fr-DZ',
+        isPartOf: { '@id': websiteId },
+        ...(catProducts.length > 0
+          ? {
+              mainEntity: {
+                '@type': 'ItemList',
+                numberOfItems: catProducts.length,
+                itemListElement: catProducts.slice(0, 24).map((item, idx) => ({
+                  '@type': 'ListItem',
+                  position: idx + 1,
+                  name: item.name,
+                  url: absoluteUrl(`/product/${buildProductSlug(item, allProducts)}`),
+                })),
+              },
+            }
+          : {}),
+      });
+
+      graphNodes.push({
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          {
+            '@type': 'ListItem',
+            position: 1,
+            name: brandName,
+            item: absoluteUrl('/'),
+          },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: categoryLabel,
+            item: catCanonical,
+          },
+        ],
+      });
+    } else {
+      path = '/';
+      graphNodes.push(
+        {
+          '@type': 'WebSite',
+          '@id': websiteId,
+          name: brandName,
+          url: `${SITE_ORIGIN}/`,
+          publisher: { '@id': storeId },
+          inLanguage: ['fr-DZ', 'ar-DZ'],
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            {
+              '@type': 'ListItem',
+              position: 1,
+              name: brandName,
+              item: absoluteUrl('/'),
+            },
+          ],
+        }
+      );
+    }
   }
 
   const canonical = absoluteUrl(path);
-  const breadcrumbItems = [{ name: brandName, item: absoluteUrl('/') }];
-  if (category) breadcrumbItems.push({ name: categoryLabel, item: absoluteUrl(path) });
-  if (product) {
-    breadcrumbItems.push({
-      name: product.name,
-      item: canonical,
-    });
-  }
-  structuredData.push({
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: breadcrumbItems.map((item, index) => ({
-      '@type': 'ListItem',
-      position: index + 1,
-      name: item.name,
-      item: item.item,
-    })),
-  });
+  const robotsPolicy = isAdminView || isPrivateOverlay
+    ? 'noindex,nofollow'
+    : isNotFound
+    ? 'noindex,follow'
+    : 'index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1';
 
-  document.title = title;
-  document.documentElement.lang = isArabic ? 'ar' : 'fr';
-  document.documentElement.dir = isArabic ? 'rtl' : 'ltr';
+  if (document.title !== title) {
+    document.title = title;
+  }
+  const targetLang = isArabic ? 'ar' : 'fr';
+  const targetDir = isArabic ? 'rtl' : 'ltr';
+  if (document.documentElement.lang !== targetLang) {
+    document.documentElement.lang = targetLang;
+  }
+  if (document.documentElement.dir !== targetDir) {
+    document.documentElement.dir = targetDir;
+  }
+
   upsertMeta('name', 'description', description);
-  upsertMeta('name', 'robots', 'index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1');
-  upsertMeta('name', 'googlebot', 'index,follow,max-image-preview:large');
+  upsertMeta('name', 'robots', robotsPolicy);
+  upsertMeta(
+    'name',
+    'googlebot',
+    isAdminView || isPrivateOverlay || isNotFound ? robotsPolicy : 'index,follow,max-image-preview:large'
+  );
+
+  // Open Graph
   upsertMeta('property', 'og:type', pageType);
   upsertMeta('property', 'og:site_name', brandName);
   upsertMeta('property', 'og:title', title);
   upsertMeta('property', 'og:description', description);
   upsertMeta('property', 'og:url', canonical);
-  upsertMeta('property', 'og:image', image.startsWith('http') ? image : absoluteUrl(image));
+  upsertMeta('property', 'og:image', ogImage);
+  upsertMeta('property', 'og:image:alt', ogImageAlt);
   upsertMeta('property', 'og:locale', locale);
+  upsertMeta('property', 'og:locale:alternate', alternateLocale);
+
+  // Twitter Cards
   upsertMeta('name', 'twitter:card', 'summary_large_image');
   upsertMeta('name', 'twitter:title', title);
   upsertMeta('name', 'twitter:description', description);
-  upsertMeta('name', 'twitter:image', image.startsWith('http') ? image : absoluteUrl(image));
+  upsertMeta('name', 'twitter:image', ogImage);
+  upsertMeta('name', 'twitter:image:alt', ogImageAlt);
+
   upsertCanonical(canonical);
-  upsertJsonLd('top-laptop-seo-jsonld', {
-    '@context': 'https://schema.org',
-    '@graph': structuredData,
-  });
+  upsertJsonLd(
+    'top-laptop-seo-jsonld',
+    isAdminView
+      ? null
+      : {
+          '@context': 'https://schema.org',
+          '@graph': graphNodes,
+        }
+  );
 }

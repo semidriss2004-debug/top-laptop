@@ -67,7 +67,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [barcode, setBarcode] = useState(productToEdit?.barcode || '');
 
   // Pricing & Financials (Phase 6 & 7)
-  const [purchasePriceDZD, setPurchasePriceDZD] = useState<number>(productToEdit?.purchasePriceDZD || 120000);
+  const [purchasePriceDZD, setPurchasePriceDZD] = useState<number>(
+    productToEdit ? (productToEdit.purchasePriceDZD ?? 0) : 120000
+  );
   const [priceDZD, setPriceDZD] = useState<number>(productToEdit?.priceDZD || 150000);
   const [originalPriceDZD, setOriginalPriceDZD] = useState<number | undefined>(productToEdit?.originalPriceDZD);
 
@@ -287,7 +289,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setCategory(productToEdit.category || 'gaming');
       setSku(productToEdit.sku || '');
       setBarcode(productToEdit.barcode || '');
-      setPurchasePriceDZD(productToEdit.purchasePriceDZD || 120000);
+      setPurchasePriceDZD(productToEdit.purchasePriceDZD ?? 0);
       setPriceDZD(productToEdit.priceDZD || 150000);
       setOriginalPriceDZD(productToEdit.originalPriceDZD);
       setStock(productToEdit.stock ?? 5);
@@ -365,18 +367,26 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     const combinedImages = pendingUrl ? [pendingUrl, ...imagesList] : imagesList;
     const images = combinedImages.filter(url => url.trim().length > 0);
 
-    // Digital details payload
+    // Digital details payload (preserve existing used/assigned metadata for unchanged keys)
     let digitalDetails = undefined;
     if (category === 'software_digital') {
+      const existingByKey = new Map(
+        (productToEdit?.digitalDetails?.licenseKeys || []).map((lk) => [lk.key.trim(), lk])
+      );
       const keys = licenseKeysText
         .split('\n')
         .map(k => k.trim())
         .filter(k => k.length > 0)
-        .map((key, i) => ({
-          id: 'k-' + Date.now().toString(36) + i,
-          key,
-          isUsed: false
-        }));
+        .map((key, i) => {
+          const prev = existingByKey.get(key);
+          return prev
+            ? prev
+            : {
+                id: 'k-' + Date.now().toString(36) + i,
+                key,
+                isUsed: false
+              };
+        });
 
       digitalDetails = {
         subcategory: softSubcategory,

@@ -71,7 +71,7 @@ export const EmployeesManagerView: React.FC = () => {
     setEditingEmployee(emp);
     setName(emp.name);
     setEmail(emp.email);
-    setPasscode(emp.passcode);
+    setPasscode('');
     setRole(emp.role);
     setPermissions(emp.customPermissions || []);
     setIsModalOpen(true);
@@ -85,11 +85,12 @@ export const EmployeesManagerView: React.FC = () => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedPasscode = passcode.trim();
     if (editingEmployee) {
       updateEmployee(editingEmployee.id, {
         name: name.trim(),
         email: email.trim(),
-        passcode: passcode.trim(),
+        ...(trimmedPasscode ? { passcode: trimmedPasscode } : {}),
         role,
         customPermissions: permissions
       });
@@ -97,12 +98,13 @@ export const EmployeesManagerView: React.FC = () => {
       addEmployee({
         name: name.trim(),
         email: email.trim(),
-        passcode: passcode.trim(),
+        passcode: trimmedPasscode,
         role,
         isActive: true,
         customPermissions: permissions
       });
     }
+    setPasscode('');
     setIsModalOpen(false);
   };
 
@@ -206,35 +208,42 @@ export const EmployeesManagerView: React.FC = () => {
                 </div>
 
                 <div className="pt-3 mt-3 border-t border-blue-900/30 flex items-center justify-between">
-                  <button
-                    onClick={() => updateEmployee(emp.id, { isActive: !emp.isActive })}
-                    className="text-xs text-slate-400 hover:text-white"
-                  >
-                    {emp.isActive ? 'Suspendre l\'accès' : 'Réactiver l\'accès'}
-                  </button>
-
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={() => handleOpenEdit(emp)}
-                      className="p-1.5 rounded-lg bg-blue-950/60 text-slate-300 hover:text-white"
-                      title="Modifier les droits"
-                    >
-                      <Edit className="w-3.5 h-3.5" />
-                    </button>
-                    {emp.role !== 'SUPER_ADMIN' && (
+                  {emp.role === 'SUPER_ADMIN' && currentEmployee?.role !== 'SUPER_ADMIN' ? (
+                    <span className="text-[11px] text-slate-500 font-mono">Compte protégé</span>
+                  ) : (
+                    <>
                       <button
-                        onClick={() => {
-                          if (window.confirm(`Supprimer l'employé ${emp.name} ?`)) {
-                            deleteEmployee(emp.id);
-                          }
-                        }}
-                        className="p-1.5 rounded-lg bg-rose-950/40 text-rose-300 hover:text-white"
-                        title="Supprimer"
+                        onClick={() => updateEmployee(emp.id, { isActive: !emp.isActive })}
+                        disabled={emp.role === 'SUPER_ADMIN' && emp.isActive}
+                        className="text-xs text-slate-400 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        {emp.isActive ? 'Suspendre l\'accès' : 'Réactiver l\'accès'}
                       </button>
-                    )}
-                  </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => handleOpenEdit(emp)}
+                          className="p-1.5 rounded-lg bg-blue-950/60 text-slate-300 hover:text-white"
+                          title="Modifier les droits"
+                        >
+                          <Edit className="w-3.5 h-3.5" />
+                        </button>
+                        {emp.role !== 'SUPER_ADMIN' && (
+                          <button
+                            onClick={() => {
+                              if (window.confirm(`Supprimer l'employé ${emp.name} ?`)) {
+                                deleteEmployee(emp.id);
+                              }
+                            }}
+                            className="p-1.5 rounded-lg bg-rose-950/40 text-rose-300 hover:text-white"
+                            title="Supprimer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             );
@@ -319,13 +328,23 @@ export const EmployeesManagerView: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-slate-300 font-bold block mb-1">Code Secret d'Accès (Passcode) *</label>
+                <label className="text-slate-300 font-bold block mb-1">
+                  {editingEmployee
+                    ? "Nouveau Code Secret d'Accès (optionnel)"
+                    : "Code Secret d'Accès (Passcode) *"}
+                </label>
                 <input
                   type="password"
-                  required
+                  required={!editingEmployee}
+                  minLength={6}
+                  autoComplete="new-password"
                   value={passcode}
                   onChange={(e) => setPasscode(e.target.value)}
-                  placeholder="ex: code secret"
+                  placeholder={
+                    editingEmployee
+                      ? 'Laisser vide pour conserver le code actuel'
+                      : 'Minimum 6 caractères'
+                  }
                   className="w-full bg-[#050A14] text-white rounded-xl px-3.5 py-2.5 border border-blue-900/60 font-mono"
                 />
               </div>
@@ -353,7 +372,9 @@ export const EmployeesManagerView: React.FC = () => {
                   }}
                   className="w-full bg-[#050A14] text-white rounded-xl px-3 py-2.5 border border-blue-900/60"
                 >
-                  {ALL_ROLES.map(r => (
+                  {ALL_ROLES.filter(
+                    (r) => r.role !== 'SUPER_ADMIN' || currentEmployee?.role === 'SUPER_ADMIN'
+                  ).map(r => (
                     <option key={r.role} value={r.role} className="bg-[#091122]">
                       {r.labelFr}
                     </option>

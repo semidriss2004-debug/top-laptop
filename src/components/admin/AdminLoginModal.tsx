@@ -13,7 +13,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   onClose,
   onSuccess
 }) => {
-  const { loginEmployee } = useStore();
+  const { loginEmployee, lastAuthError } = useStore();
   const [passcode, setPasscode] = useState('');
   const [error, setError] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -66,7 +66,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
           {error && (
             <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/50 text-rose-300 text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 flex-shrink-0" />
-              <span>Code d'accès incorrect ou compte suspendu.</span>
+              <span>{lastAuthError || "Code d'accès incorrect ou compte suspendu."}</span>
             </div>
           )}
 

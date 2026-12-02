@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { CommercialDocType, CustomerRecord, Product } from '../../types';
-import { persistStoreBatch } from '../../services/storage';
 import { AnalyticsView } from './AnalyticsView';
 import { OrdersManager } from './OrdersManager';
 import { CustomersManagerView } from './CustomersManagerView';
@@ -51,19 +50,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
   const {
     products,
     orders,
-    wilayas,
-    deliveryCompanies,
-    employees,
-    inventoryMovements,
-    settings,
     currentEmployee,
     logoutEmployee,
     deleteProduct,
     commercialDocuments,
-    documentSettings,
     customers,
     hasPermission,
     refreshFromCloud,
+    refreshCustomersFromDb,
   } = useStore();
   const { t, language, toggleLanguage } = useLanguage();
   
@@ -135,18 +129,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
 
   const handleManualCloudSync = async () => {
     setIsSyncing(true);
-    persistStoreBatch({
-      products,
-      orders,
-      wilayas,
-      deliveryCompanies,
-      employees,
-      inventoryMovements,
-      settings,
-      commercialDocuments,
-      documentSettings,
-    });
-    await refreshFromCloud().catch(() => {});
+    await Promise.all([
+      refreshFromCloud().catch(() => {}),
+      refreshCustomersFromDb().catch(() => {}),
+    ]);
     setIsSyncing(false);
     setSyncSuccess(true);
     setTimeout(() => setSyncSuccess(false), 2500);

@@ -1,4 +1,4 @@
-import { Product } from '../types';
+import { Employee, Product } from '../types';
 import { DEFAULT_SITE_CONFIG } from '../config/siteConfig';
 
 export const INITIAL_PRODUCTS: Product[] = [
@@ -12,11 +12,11 @@ export const INITIAL_PRODUCTS: Product[] = [
     name: 'ASUS ROG Strix G16 (2024)',
     brand: 'ASUS',
     category: 'gaming',
-    purchasePriceDZD: 215000,
+    purchasePriceDZD: 0,
     priceDZD: 245000,
     originalPriceDZD: 265000,
-    profitDZD: 30000,
-    profitMarginPercent: 12.24,
+    profitDZD: 0,
+    profitMarginPercent: 0,
     images: [
       'https://images.unsplash.com/photo-1603302576837-37561b2e2302?auto=format&fit=crop&w=1000&q=80',
       'https://images.unsplash.com/photo-1588872657578-7efd1f1555ed?auto=format&fit=crop&w=1000&q=80'
@@ -45,11 +45,11 @@ export const INITIAL_PRODUCTS: Product[] = [
     name: 'Apple MacBook Pro 16" (M3 Max)',
     brand: 'Apple',
     category: 'professional',
-    purchasePriceDZD: 425000,
+    purchasePriceDZD: 0,
     priceDZD: 485000,
     originalPriceDZD: 510000,
-    profitDZD: 60000,
-    profitMarginPercent: 12.37,
+    profitDZD: 0,
+    profitMarginPercent: 0,
     images: [
       'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?auto=format&fit=crop&w=1000&q=80',
       'https://images.unsplash.com/photo-1611186871348-b1ce696e52c9?auto=format&fit=crop&w=1000&q=80'
@@ -78,10 +78,10 @@ export const INITIAL_PRODUCTS: Product[] = [
     name: 'Lenovo ThinkPad X1 Carbon Gen 11',
     brand: 'Lenovo',
     category: 'business',
-    purchasePriceDZD: 165000,
+    purchasePriceDZD: 0,
     priceDZD: 189000,
-    profitDZD: 24000,
-    profitMarginPercent: 12.70,
+    profitDZD: 0,
+    profitMarginPercent: 0,
     images: [
       'https://images.unsplash.com/photo-1541807084-5c52b6b3adef?auto=format&fit=crop&w=1000&q=80'
     ],
@@ -113,11 +113,11 @@ export const INITIAL_PRODUCTS: Product[] = [
     name: 'Licence Windows 11 Professionnel (Clé Originale)',
     brand: 'Microsoft',
     category: 'software_digital',
-    purchasePriceDZD: 2500,
+    purchasePriceDZD: 0,
     priceDZD: 4900,
     originalPriceDZD: 6500,
-    profitDZD: 2400,
-    profitMarginPercent: 48.98,
+    profitDZD: 0,
+    profitMarginPercent: 0,
     stock: 45,
     minStockAlert: 10,
     condition: 'new',
@@ -142,11 +142,7 @@ export const INITIAL_PRODUCTS: Product[] = [
         ar: 'انتقل إلى الإعدادات > النظام > التنشيط > تغيير مفتاح المنتج والصق الرمز المستلم.'
       },
       isAutoDelivery: true,
-      licenseKeys: [
-        { id: 'k1', key: 'W269N-WFGWX-YVC9B-4J6C9-T83GX', isUsed: false },
-        { id: 'k2', key: 'MH37W-N47XK-V7XM9-C7227-GCQG9', isUsed: false },
-        { id: 'k3', key: 'VK7JG-NPHTM-C97JM-9MPGT-3V66T', isUsed: false }
-      ]
+      licenseKeys: []
     },
     createdAt: new Date().toISOString()
   },
@@ -157,11 +153,11 @@ export const INITIAL_PRODUCTS: Product[] = [
     name: 'Microsoft Office 2024 Professionnel Plus (À Vie)',
     brand: 'Microsoft',
     category: 'software_digital',
-    purchasePriceDZD: 3500,
+    purchasePriceDZD: 0,
     priceDZD: 6900,
     originalPriceDZD: 9500,
-    profitDZD: 3400,
-    profitMarginPercent: 49.28,
+    profitDZD: 0,
+    profitMarginPercent: 0,
     stock: 30,
     minStockAlert: 5,
     condition: 'new',
@@ -186,10 +182,7 @@ export const INITIAL_PRODUCTS: Product[] = [
         ar: 'قم بتحميل برنامج التثبيت الرسمي من setup.office.com وأدخل المفتاح للتنشيط الفوري.'
       },
       isAutoDelivery: true,
-      licenseKeys: [
-        { id: 'k4', key: 'NMMKJ-6RK4F-KMJVX-8D9MJ-6MWKP', isUsed: false },
-        { id: 'k5', key: 'T7P6W-N4F9T-B8Q82-8P3VT-X26KJ', isUsed: false }
-      ]
+      licenseKeys: []
     },
     createdAt: new Date().toISOString()
   },
@@ -200,10 +193,10 @@ export const INITIAL_PRODUCTS: Product[] = [
     name: 'Kaspersky Total Security 2026 (3 Postes - 1 An)',
     brand: 'Kaspersky',
     category: 'software_digital',
-    purchasePriceDZD: 2800,
+    purchasePriceDZD: 0,
     priceDZD: 4500,
-    profitDZD: 1700,
-    profitMarginPercent: 37.78,
+    profitDZD: 0,
+    profitMarginPercent: 0,
     stock: 20,
     minStockAlert: 5,
     condition: 'new',
@@ -228,9 +221,7 @@ export const INITIAL_PRODUCTS: Product[] = [
         ar: 'حمّل التطبيق من my.kaspersky.com وأدخل الكود المكون من 20 رمزاً.'
       },
       isAutoDelivery: true,
-      licenseKeys: [
-        { id: 'k6', key: 'KASP-9921-8842-7711-6655', isUsed: false }
-      ]
+      licenseKeys: []
     },
     createdAt: new Date().toISOString()
   },
@@ -241,10 +232,10 @@ export const INITIAL_PRODUCTS: Product[] = [
     name: 'Autodesk AutoCAD 2025 (Licence Commerciale 1 An)',
     brand: 'Autodesk',
     category: 'software_digital',
-    purchasePriceDZD: 28000,
+    purchasePriceDZD: 0,
     priceDZD: 38000,
-    profitDZD: 10000,
-    profitMarginPercent: 26.32,
+    profitDZD: 0,
+    profitMarginPercent: 0,
     stock: 12,
     minStockAlert: 3,
     condition: 'new',
@@ -284,11 +275,11 @@ export const INITIAL_PRODUCTS: Product[] = [
     name: 'Sac à Dos Gaming ASUS ROG Ranger BP2701 (17.3")',
     brand: 'ASUS',
     category: 'laptop_bags_cases',
-    purchasePriceDZD: 11000,
+    purchasePriceDZD: 0,
     priceDZD: 16500,
     originalPriceDZD: 19000,
-    profitDZD: 5500,
-    profitMarginPercent: 33.33,
+    profitDZD: 0,
+    profitMarginPercent: 0,
     stock: 15,
     minStockAlert: 3,
     condition: 'new',
@@ -318,10 +309,10 @@ export const INITIAL_PRODUCTS: Product[] = [
     name: 'Sac à Dos Blindé Lenovo Legion Armored Backpack II',
     brand: 'Lenovo',
     category: 'laptop_bags_cases',
-    purchasePriceDZD: 8500,
+    purchasePriceDZD: 0,
     priceDZD: 12900,
-    profitDZD: 4400,
-    profitMarginPercent: 34.11,
+    profitDZD: 0,
+    profitMarginPercent: 0,
     stock: 18,
     minStockAlert: 4,
     condition: 'new',
@@ -351,10 +342,10 @@ export const INITIAL_PRODUCTS: Product[] = [
     name: 'Sacoche Business Targus CityLite Pro (15.6")',
     brand: 'Targus',
     category: 'laptop_bags_cases',
-    purchasePriceDZD: 5200,
+    purchasePriceDZD: 0,
     priceDZD: 7900,
-    profitDZD: 2700,
-    profitMarginPercent: 34.18,
+    profitDZD: 0,
+    profitMarginPercent: 0,
     stock: 25,
     minStockAlert: 5,
     condition: 'new',
@@ -384,10 +375,10 @@ export const INITIAL_PRODUCTS: Product[] = [
     name: 'Housse de Protection Antichoc en Néoprène 14"',
     brand: 'Other',
     category: 'laptop_bags_cases',
-    purchasePriceDZD: 1600,
+    purchasePriceDZD: 0,
     priceDZD: 2800,
-    profitDZD: 1200,
-    profitMarginPercent: 42.86,
+    profitDZD: 0,
+    profitMarginPercent: 0,
     stock: 40,
     minStockAlert: 8,
     condition: 'new',
@@ -447,98 +438,5 @@ export const INITIAL_SETTINGS = {
   lastBackupDate: new Date().toISOString()
 };
 
-export const INITIAL_EMPLOYEES = [
-  {
-    id: 'emp-admin',
-    name: 'Karim Bencherif (Directeur)',
-    email: 'admin@toplaptop.dz',
-    role: 'SUPER_ADMIN' as const,
-    isActive: true,
-    passcode: 'toplaptop2026',
-    customPermissions: [
-      'manage_products' as const,
-      'view_costs_profits' as const,
-      'manage_orders' as const,
-      'manage_delivery' as const,
-      'manage_employees' as const,
-      'view_analytics' as const,
-      'manage_inventory' as const,
-      'manage_backups' as const,
-      'manage_settings' as const,
-      'view_documents' as const,
-      'issue_bl' as const,
-      'issue_proforma' as const,
-      'issue_facture' as const,
-      'issue_receipt' as const,
-      'cancel_documents' as const,
-      'manage_document_settings' as const,
-      'manage_customers' as const
-    ],
-    createdAt: new Date().toISOString(),
-    lastLoginAt: new Date().toISOString()
-  },
-  {
-    id: 'emp-accountant',
-    name: 'Amine Kaci (Comptable)',
-    email: 'finance@toplaptop.dz',
-    role: 'ACCOUNTANT' as const,
-    isActive: true,
-    passcode: 'finance2026',
-    customPermissions: [
-      'view_costs_profits' as const,
-      'view_analytics' as const,
-      'manage_orders' as const,
-      'view_documents' as const,
-      'issue_proforma' as const,
-      'issue_facture' as const,
-      'issue_receipt' as const,
-      'cancel_documents' as const,
-      'manage_document_settings' as const,
-      'manage_customers' as const
-    ],
-    createdAt: new Date().toISOString()
-  },
-  {
-    id: 'emp-delivery',
-    name: 'Yacine Merah (Responsable Expéditions)',
-    email: 'delivery@toplaptop.dz',
-    role: 'DELIVERY_MANAGER' as const,
-    isActive: true,
-    passcode: 'delivery2026',
-    customPermissions: [
-      'manage_delivery' as const,
-      'manage_orders' as const,
-      'view_documents' as const,
-      'issue_bl' as const
-    ],
-    createdAt: new Date().toISOString()
-  },
-  {
-    id: 'emp-cashier',
-    name: 'Nabil Haddad (Caissier)',
-    email: 'caisse@toplaptop.dz',
-    role: 'CASHIER' as const,
-    isActive: true,
-    passcode: 'cashier2026',
-    customPermissions: [
-      'view_documents' as const,
-      'issue_receipt' as const
-    ],
-    createdAt: new Date().toISOString()
-  },
-  {
-    id: 'emp-sales',
-    name: 'Sara Bouzid (Agent Commercial)',
-    email: 'sales@toplaptop.dz',
-    role: 'SALES_AGENT' as const,
-    isActive: true,
-    passcode: 'sales2026',
-    customPermissions: [
-      'manage_orders' as const,
-      'view_documents' as const,
-      'issue_proforma' as const,
-      'issue_bl' as const
-    ],
-    createdAt: new Date().toISOString()
-  }
-];
+// Employee accounts and passcodes are managed exclusively in Netlify Blobs (never bundled in client code).
+export const INITIAL_EMPLOYEES: Employee[] = [];

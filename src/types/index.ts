@@ -349,7 +349,7 @@ export interface Employee {
   email: string;
   role: EmployeeRole;
   isActive: boolean;
-  passcode: string;
+  passcode?: string; // Write-only input when creating or rotating a passcode; never persisted client-side
   customPermissions: EmployeePermission[];
   createdAt: string;
   lastLoginAt?: string;

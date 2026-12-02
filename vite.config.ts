@@ -1,10 +1,15 @@
-import { defineConfig, type Plugin } from 'vite';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { defineConfig, type Connect, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { handleCustomersApiRequest } from './server/customersApi.js';
 
 function customersDbApiPlugin(): Plugin {
-  const middleware = (req: any, res: any, next: any) => {
+  const middleware = (
+    req: IncomingMessage,
+    res: ServerResponse,
+    next: Connect.NextFunction
+  ) => {
     if ((req.url || '').startsWith('/api/customers')) {
       handleCustomersApiRequest(req, res, process.cwd()).catch(next);
       return;

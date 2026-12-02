@@ -108,6 +108,22 @@ export function getCategoryParamFromLocation(): ProductCategory | null {
 }
 
 /**
+ * Returns true if the current URL path is an unrecognized SPA path (e.g. /admin, /cart, /category/invalid)
+ * rather than `/`, a valid `/category/:category`, or `/product/:param`.
+ */
+export function isUnknownLocationPath(): boolean {
+  if (typeof window === 'undefined' || window.location.protocol === 'file:') return false;
+  const pathname = window.location.pathname;
+  if (pathname === '/' || pathname === '') return false;
+  if (/^\/product\/[^/?#]+\/?$/i.test(pathname)) return false;
+  const catMatch = pathname.match(/^\/category\/([^/?#]+)\/?$/i);
+  if (catMatch) {
+    return !VALID_CATEGORY_SET.has(decodeURIComponent(catMatch[1]).toLowerCase());
+  }
+  return true;
+}
+
+/**
  * Resolves a product from `/product/:param` supporting slug, `--id` suffix, raw `id`, or `sku`.
  */
 export function findProductByRouteParam(products: Product[], param: string | null): Product | null {
