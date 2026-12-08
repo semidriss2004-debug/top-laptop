@@ -7,7 +7,7 @@ const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const OUTPUT_PATH = path.join(ROOT_DIR, 'public', 'sitemap.xml');
 
-const SITE_ORIGIN = 'https://top-laptop.vercel.app';
+const SITE_ORIGIN = 'https://www.toplaptop.store';
 const CLOUD_ENDPOINT = 'https://top-laptop-dz-store.netlify.app/.netlify/functions/store-data';
 
 const PUBLIC_CATEGORIES = [

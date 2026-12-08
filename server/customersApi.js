@@ -83,6 +83,8 @@ function readJsonBody(req) {
 const ALLOWED_ORIGINS = new Set([
   'https://top-laptop.vercel.app',
   'https://top-laptop-dz-store.netlify.app',
+  'https://toplaptop.store',
+  'https://www.toplaptop.store',
   'http://localhost:3000',
   'http://localhost:5173',
   'http://127.0.0.1:3000',

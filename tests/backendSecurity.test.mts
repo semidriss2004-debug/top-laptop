@@ -274,6 +274,8 @@ test("1. Strict CORS allows only approved production domains and blocks unauthor
   for (const validOrigin of [
     "https://top-laptop.vercel.app",
     "https://top-laptop-dz-store.netlify.app",
+    "https://toplaptop.store",
+    "https://www.toplaptop.store",
   ]) {
     const res = await handler(
       new Request(PROD_URL, { method: "GET", headers: { Origin: validOrigin } })
@@ -286,6 +288,9 @@ test("1. Strict CORS allows only approved production domains and blocks unauthor
   for (const blockedOrigin of [
     "https://evil-site.example",
     "https://top-laptop.vercel.app.attacker.com",
+    "https://toplaptop.store.attacker.com",
+    "https://evil.toplaptop.store",
+    "http://www.toplaptop.store",
     "http://localhost:3000",
   ]) {
     const preflight = await handler(

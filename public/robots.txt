@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://top-laptop.vercel.app/sitemap.xml
+Sitemap: https://www.toplaptop.store/sitemap.xml

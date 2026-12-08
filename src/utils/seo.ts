@@ -3,7 +3,7 @@ import { getEffectiveSiteConfig } from '../config/siteConfig';
 import { getCategoryLabel } from './productRecommendations';
 import { buildProductSlug } from './productRouting';
 
-export const SITE_ORIGIN = 'https://top-laptop.vercel.app';
+export const SITE_ORIGIN = 'https://www.toplaptop.store';
 
 const DEFAULT_TITLES: Record<Language, (brand: string) => string> = {
   fr: (brand) => `${brand} | Ordinateurs Portables, Composants & Accessoires en Algérie`,

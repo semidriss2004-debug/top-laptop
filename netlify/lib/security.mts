@@ -15,6 +15,8 @@ import type { Context } from "@netlify/functions";
 export const PRODUCTION_ALLOWED_ORIGINS = [
   "https://top-laptop.vercel.app",
   "https://top-laptop-dz-store.netlify.app",
+  "https://toplaptop.store",
+  "https://www.toplaptop.store",
 ] as const;
 
 const LOCAL_DEV_ALLOWED_ORIGINS = [
