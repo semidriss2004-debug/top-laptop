@@ -46,7 +46,7 @@ import {
 type SortOption = 'default' | 'newest' | 'price_asc' | 'price_desc' | 'promo';
 
 const StorefrontContent: React.FC = () => {
-  const { products, isAdminAuthenticated, settings } = useStore();
+  const { products, isAdminAuthenticated, settings, deliveryCompanies } = useStore();
   const { addToCart, isCartOpen } = useCart();
   const { t, language } = useLanguage();
   const { activeTheme, previewThemeId, stopPreview, setTheme } = useTheme();
@@ -153,6 +153,7 @@ const StorefrontContent: React.FC = () => {
       categoryLabel: activeCat ? getCategoryLabel(activeCat, language) : '',
       language,
       settings,
+      deliveryCompanies,
       isNotFound,
       isAdminView: Boolean(isAdminViewOpen && isAdminAuthenticated),
       isPrivateOverlay,
@@ -166,6 +167,7 @@ const StorefrontContent: React.FC = () => {
     isHydratingRoute,
     language,
     settings,
+    deliveryCompanies,
     isAdminViewOpen,
     isAdminAuthenticated,
     isAdminLoginOpen,

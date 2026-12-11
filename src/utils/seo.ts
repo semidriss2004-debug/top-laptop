@@ -1,4 +1,10 @@
-import type { Language, Product, ProductCategory, StoreSettings } from '../types';
+import type {
+  DeliveryCompany,
+  Language,
+  Product,
+  ProductCategory,
+  StoreSettings,
+} from '../types';
 import { getEffectiveSiteConfig } from '../config/siteConfig';
 import { getCategoryLabel } from './productRecommendations';
 import { buildProductSlug } from './productRouting';
@@ -248,6 +254,152 @@ function toSchemaAvailability(product: Product): string {
   return 'https://schema.org/OutOfStock';
 }
 
+const DEFAULT_HOME_DELIVERY_FEE_DZD = 800;
+
+/**
+ * Builds the defective/damaged-only 48-hour MerchantReturnPolicy matching store terms.
+ */
+function buildMerchantReturnPolicy(): Record<string, unknown> {
+  return {
+    '@type': 'MerchantReturnPolicy',
+    applicableCountry: 'DZ',
+    returnPolicyCategory: 'https://schema.org/MerchantReturnFiniteReturnWindow',
+    merchantReturnDays: 2,
+    itemCondition: 'https://schema.org/DamagedCondition',
+    returnMethod: ['https://schema.org/ReturnByMail', 'https://schema.org/ReturnInStore'],
+    returnFees: 'https://schema.org/FreeReturn',
+  };
+}
+
+/**
+ * Formats a MonetaryAmount node using exact min/max bounds when rates vary across wilayas.
+ */
+function buildMonetaryAmountRange(prices: number[], fallbackValue: number): Record<string, unknown> {
+  if (prices.length === 0) {
+    return {
+      '@type': 'MonetaryAmount',
+      value: fallbackValue,
+      currency: 'DZD',
+    };
+  }
+  const minValue = Math.min(...prices);
+  const maxValue = Math.max(...prices);
+  if (minValue === maxValue) {
+    return {
+      '@type': 'MonetaryAmount',
+      value: minValue,
+      currency: 'DZD',
+    };
+  }
+  return {
+    '@type': 'MonetaryAmount',
+    minValue,
+    maxValue,
+    currency: 'DZD',
+  };
+}
+
+/**
+ * Collects supported positive shipping prices in DZD for an active delivery mode across Algeria.
+ */
+function collectActiveDeliveryPrices(
+  deliveryCompanies: DeliveryCompany[] | undefined,
+  method: 'home' | 'stopdesk'
+): number[] {
+  if (!Array.isArray(deliveryCompanies) || deliveryCompanies.length === 0) return [];
+  const prices: number[] = [];
+  for (const company of deliveryCompanies) {
+    if (!company.isActive) continue;
+    const supportsMethod =
+      method === 'home' ? company.supportsHomeDelivery : company.supportsStopDesk;
+    if (!supportsMethod || !company.wilayaPricing) continue;
+    for (const pricing of Object.values(company.wilayaPricing)) {
+      if (!pricing?.isSupported) continue;
+      const fee = method === 'home' ? pricing.homePriceDZD : pricing.stopDeskPriceDZD;
+      if (Number.isFinite(fee) && fee > 0) {
+        prices.push(fee);
+      }
+    }
+  }
+  return prices;
+}
+
+function buildShippingEntry(
+  shippingLabel: string,
+  shippingRate: Record<string, unknown>,
+  transitMinDays: number,
+  transitMaxDays: number
+): Record<string, unknown> {
+  return {
+    '@type': 'OfferShippingDetails',
+    shippingLabel,
+    shippingRate,
+    shippingDestination: {
+      '@type': 'DefinedRegion',
+      addressCountry: 'DZ',
+    },
+    deliveryTime: {
+      '@type': 'ShippingDeliveryTime',
+      transitTime: {
+        '@type': 'QuantitativeValue',
+        minValue: transitMinDays,
+        maxValue: transitMaxDays,
+        unitCode: 'DAY',
+      },
+    },
+  };
+}
+
+/**
+ * Builds OfferShippingDetails strictly from digital delivery UI or live DZ checkout carrier rates.
+ */
+function buildOfferShippingDetails(
+  product: Product,
+  deliveryCompanies?: DeliveryCompany[],
+  settings?: Partial<StoreSettings> | null
+): Record<string, unknown>[] {
+  if (product.isDigital) {
+    return [
+      buildShippingEntry(
+        'Livraison numérique (Email / WhatsApp)',
+        buildMonetaryAmountRange([], 0),
+        0,
+        0
+      ),
+    ];
+  }
+
+  const configuredFlatFee = Number(settings?.flatDeliveryFeeDZD);
+  const fallbackHomeFee =
+    Number.isFinite(configuredFlatFee) && configuredFlatFee > 0
+      ? configuredFlatFee
+      : DEFAULT_HOME_DELIVERY_FEE_DZD;
+
+  const homePrices = collectActiveDeliveryPrices(deliveryCompanies, 'home');
+  const details: Record<string, unknown>[] = [
+    buildShippingEntry(
+      'Livraison à domicile',
+      buildMonetaryAmountRange(homePrices, fallbackHomeFee),
+      1,
+      3
+    ),
+  ];
+
+  const deskPrices = collectActiveDeliveryPrices(deliveryCompanies, 'stopdesk');
+  if (deskPrices.length > 0) {
+    details.push(
+      buildShippingEntry(
+        'Point Relais (Stop Desk)',
+        buildMonetaryAmountRange(deskPrices, deskPrices[0]),
+        1,
+        3
+      )
+    );
+  }
+
+  return details;
+}
+
 export interface SeoInput {
   product: Product | null;
   allProducts: Product[];
@@ -255,6 +407,7 @@ export interface SeoInput {
   categoryLabel: string;
   language: Language;
   settings?: Partial<StoreSettings> | null;
+  deliveryCompanies?: DeliveryCompany[];
   isNotFound?: boolean;
   isAdminView?: boolean;
   isPrivateOverlay?: boolean;
@@ -270,6 +423,7 @@ export function updateSeoMetadata(input: SeoInput): void {
     categoryLabel,
     language,
     settings,
+    deliveryCompanies,
     isNotFound = false,
     isAdminView = false,
     isPrivateOverlay = false,
@@ -373,6 +527,8 @@ export function updateSeoMetadata(input: SeoInput): void {
             ? 'https://schema.org/NewCondition'
             : 'https://schema.org/UsedCondition',
         seller: { '@id': storeId },
+        hasMerchantReturnPolicy: buildMerchantReturnPolicy(),
+        shippingDetails: buildOfferShippingDetails(product, deliveryCompanies, settings),
       },
     };
 
