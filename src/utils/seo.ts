@@ -435,7 +435,7 @@ export function updateSeoMetadata(input: SeoInput): void {
   const locale = isArabic ? 'ar_DZ' : 'fr_DZ';
   const alternateLocale = isArabic ? 'fr_DZ' : 'ar_DZ';
 
-  const defaultLogoUrl = absoluteUrl('/logo.svg');
+  const defaultLogoUrl = absoluteUrl('/brand-logo.png');
   let title = DEFAULT_TITLES[language](brandName);
   let description = DEFAULT_DESCRIPTIONS[language](brandName);
   let path = '/';
