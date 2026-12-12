@@ -25,7 +25,7 @@ export const Logo: React.FC<LogoProps> = ({ className = '', showText = true, siz
         {/* Glow halo */}
         <div className="absolute inset-0 bg-blue-500/20 rounded-xl blur-md" />
         <img
-          src="/brand-logo.png"
+          src="/brand-logo-header.webp"
           alt="TOP LAPTOP"
           width={56}
           height={56}

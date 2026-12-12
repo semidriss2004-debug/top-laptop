@@ -29,11 +29,50 @@
           "value": "public, max-age=3600, must-revalidate"
         }
       ]
+    },
+    {
+      "source": "/site.webmanifest",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/manifest+json; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400"
+        }
+      ]
+    },
+    {
+      "source": "/favicon.ico",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "image/x-icon"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400"
+        }
+      ]
+    },
+    {
+      "source": "/favicon.svg",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "image/svg+xml; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400"
+        }
+      ]
     }
   ],
   "rewrites": [
     {
-      "source": "/((?!assets/|logo\\.svg|brand-logo\\.png|favicon\\.ico|favicon\\.svg|favicon-[0-9x]+\\.png|apple-touch-icon\\.png|android-chrome-[0-9x]+\\.png|site\\.webmanifest|sitemap\\.xml|robots\\.txt|google[a-z0-9]+\\.html).*)",
+      "source": "/((?!assets/|logo\\.svg|brand-logo\\.png|brand-logo-header\\.webp|favicon\\.ico|favicon\\.svg|favicon-[0-9x]+\\.png|apple-touch-icon\\.png|android-chrome-[0-9x]+\\.png|site\\.webmanifest|sitemap\\.xml|robots\\.txt|google[a-z0-9]+\\.html).*)",
       "destination": "/index.html"
     }
   ]
