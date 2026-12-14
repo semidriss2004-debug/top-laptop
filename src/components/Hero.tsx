@@ -33,7 +33,7 @@ export const Hero: React.FC<HeroProps> = ({
   onOrderProduct,
 }) => {
   const { t, language } = useLanguage();
-  const { settings, products } = useStore();
+  const { settings, catalogProducts: products } = useStore();
 
   // Pick featured products dynamically from live catalog (prioritize in-stock promo/hardware items)
   const featuredProducts = React.useMemo(() => {

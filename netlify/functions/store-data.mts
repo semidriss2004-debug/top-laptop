@@ -572,10 +572,8 @@ async function authorizeAndReconcileWrite(
       if (!Array.isArray(incomingValue)) {
         return { ok: false, status: 400, error: "activityLogs must be an array" };
       }
-      if (p.isSuperAdmin || perms.has("manage_employees")) {
-        return { ok: true, value: incomingValue.slice(0, 500) };
-      }
-      // Low-privilege staff can append audit entries, never erase existing audit trail
+      // The audit trail is append-only for everyone (the server also writes entries):
+      // a client list can add entries but never erase or rewrite existing ones.
       const existingLogsRaw = unwrapBlobEnvelope(
         await store.get("activityLogs", { type: "json", consistency: "strong" })
       );
@@ -589,7 +587,8 @@ async function authorizeAndReconcileWrite(
           ...l,
           employeeName: p.sanitizedEmployee.name,
           employeeRole: p.sanitizedEmployee.role,
-        }));
+        }))
+        .slice(0, 100);
       return { ok: true, value: [...newEntries, ...existingLogs].slice(0, 500) };
     }
   }
@@ -632,10 +631,22 @@ function protectServerOrderFields(existingRaw: unknown, merged: OrderLike[]): Or
 function preserveServerStock(existingRaw: unknown, incoming: unknown): unknown {
   if (!Array.isArray(incoming)) return incoming;
   const existing = Array.isArray(existingRaw) ? (existingRaw as Record<string, unknown>[]) : [];
-  const stockById = new Map(existing.map((p) => [String(p?.id), p?.stock]));
+  const byId = new Map(existing.map((p) => [String(p?.id), p]));
   return (incoming as Record<string, unknown>[]).map((p) => {
-    if (!p || typeof p !== "object" || !stockById.has(String(p.id))) return p;
-    return { ...p, stock: stockById.get(String(p.id)) };
+    if (!p || typeof p !== "object") return p;
+    const prev = byId.get(String(p.id));
+    if (!prev) {
+      // New products start on sale; discontinuing goes through productSetDiscontinued.
+      const { discontinued: _d, discontinuedAt: _a, discontinuedBy: _b, ...rest } = p;
+      return rest;
+    }
+    // Stock and the discontinued state are server-owned for existing products.
+    const next: Record<string, unknown> = { ...p, stock: prev.stock };
+    for (const f of ["discontinued", "discontinuedAt", "discontinuedBy", "reactivatedAt"]) {
+      if (f in prev) next[f] = prev[f];
+      else delete next[f];
+    }
+    return next;
   });
 }
 
@@ -679,6 +690,27 @@ async function reconcileAndWriteKey(
 function listValue<T>(raw: unknown): T[] | null {
   const v = envelopeValue(raw);
   return Array.isArray(v) ? (v as T[]) : null;
+}
+
+async function appendActivityLog(
+  store: CasCapableStore,
+  now: number,
+  entry: { action: string; details: string; targetRecord?: string; principal: AuthenticatedPrincipal }
+): Promise<void> {
+  const record = {
+    id: `log-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    employeeName: entry.principal.sanitizedEmployee.name,
+    employeeRole: entry.principal.sanitizedEmployee.role,
+    action: entry.action,
+    targetRecord: entry.targetRecord,
+    details: entry.details,
+    timestamp: new Date(now).toISOString(),
+  };
+  await casUpdate<null>(store, "activityLogs", (current) => {
+    const list = envelopeValue(current);
+    const logs = Array.isArray(list) ? (list as Record<string, unknown>[]) : [];
+    return { write: true, value: { updatedAt: now, value: [record, ...logs].slice(0, 500) }, result: null };
+  });
 }
 
 function actorFor(p: AuthenticatedPrincipal): TransitionActor {
@@ -735,6 +767,47 @@ async function handleAuthenticatedAction(
       ...(r.orders ? { orders: sanitizeOrdersForRole(r.orders, { includeCosts, includeLicenseKeys }) } : {}),
       ...(typeof r.purged === "number" ? { purged: r.purged } : {}),
     });
+  }
+
+  if (body.action === "productSetDiscontinued") {
+    if (!principal.isSuperAdmin && !principal.permissions.has("manage_products")) {
+      return json(403, { ok: false, error: "Forbidden: manage_products permission required" });
+    }
+    const productId = typeof body.productId === "string" ? body.productId : "";
+    const discontinued = body.discontinued === true;
+    const iso = new Date(now).toISOString();
+    const r = await casUpdate<{ ok: true; products: Record<string, unknown>[]; name: string; changed: boolean } | { ok: false }>(
+      cas,
+      "products",
+      (current) => {
+        const envelope: Record<string, unknown> =
+          current && typeof current === "object" ? { ...(current as Record<string, unknown>) } : {};
+        const list = envelopeValue(current);
+        const products = Array.isArray(list) ? (list as Record<string, unknown>[]) : [];
+        const idx = products.findIndex((p) => p && p.id === productId);
+        if (idx < 0) return { write: false, result: { ok: false } };
+        const prev = products[idx];
+        const name = String(prev.name || productId);
+        if ((prev.discontinued === true) === discontinued) {
+          return { write: false, result: { ok: true, products, name, changed: false } };
+        }
+        const next = products.slice();
+        next[idx] = discontinued
+          ? { ...prev, discontinued: true, discontinuedAt: iso, discontinuedBy: principal.sanitizedEmployee.name, updatedAt: iso }
+          : { ...prev, discontinued: false, discontinuedAt: undefined, discontinuedBy: undefined, reactivatedAt: iso, updatedAt: iso };
+        return { write: true, value: { ...envelope, updatedAt: now, value: next }, result: { ok: true, products: next, name, changed: true } };
+      }
+    );
+    if (!r.ok) return json(404, { ok: false, error: "Product not found" });
+    if (r.changed) {
+      await appendActivityLog(cas, now, {
+        action: discontinued ? "PRODUCT_DISCONTINUE" : "PRODUCT_REACTIVATE",
+        details: `${discontinued ? "Arrêt de commercialisation" : "Réactivation"} du produit ${r.name}`,
+        targetRecord: productId,
+        principal,
+      });
+    }
+    return json(200, { ok: true, changed: r.changed, products: sanitizeProducts(r.products, { includeCosts, includeLicenseKeys }) });
   }
 
   if (body.action === "orderStatus") {

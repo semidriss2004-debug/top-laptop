@@ -56,7 +56,7 @@ export const Header: React.FC<HeaderProps> = ({
   const { language, toggleLanguage, t } = useLanguage();
   const { totalItemsCount, setIsCartOpen } = useCart();
   const { activeTheme } = useTheme();
-  const { products, settings } = useStore();
+  const { catalogProducts: products, settings } = useStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const siteConfig = getEffectiveSiteConfig(settings);

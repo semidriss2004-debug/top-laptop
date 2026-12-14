@@ -53,6 +53,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
     currentEmployee,
     logoutEmployee,
     deleteProduct,
+    setProductDiscontinued,
     commercialDocuments,
     customers,
     hasPermission,
@@ -630,6 +631,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
                           }`}>
                             {p.stock}
                           </span>
+                          {p.discontinued && (
+                            <span className="ms-1.5 px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] font-bold">Arrêté</span>
+                          )}
                         </td>
 
                         <td className="p-3 text-end">
@@ -642,6 +646,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
                               <Edit className="w-3.5 h-3.5" />
                               <span className="hidden sm:inline">{language === 'ar' ? 'تعديل' : 'Modifier'}</span>
                             </button>
+                            {(currentEmployee?.role === 'SUPER_ADMIN' || hasPermission('manage_products')) && (
+                              <button
+                                onClick={async () => {
+                                  const r = await setProductDiscontinued(p.id, !p.discontinued);
+                                  if (!r.ok) window.alert(r.error || 'Erreur');
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg bg-blue-950/60 hover:bg-blue-900 text-slate-300 hover:text-white cursor-pointer text-[11px] font-bold"
+                                title={p.discontinued ? 'Réactiver la vente' : 'Arrêter la commercialisation (masqué du catalogue, URL conservée)'}
+                              >
+                                {p.discontinued ? 'Réactiver' : 'Arrêter'}
+                              </button>
+                            )}
                             <button
                               onClick={() => handleDelete(p.id)}
                               className="p-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900 text-rose-300 hover:text-white cursor-pointer"

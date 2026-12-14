@@ -158,6 +158,10 @@ export interface Product {
   screenSize?: string;
 
   // Type-specific extensions
+  // Discontinued products are hidden from listings and search but keep their URL.
+  discontinued?: boolean;
+  discontinuedAt?: string;
+  discontinuedBy?: string;
   isDigital?: boolean;
   digitalDetails?: DigitalProductDetails;
   bagDetails?: BagDetails;
@@ -375,6 +379,8 @@ export type ActivityAction =
   | 'STOCK_CHANGE' 
   | 'ORDER_STATUS_UPDATE' 
   | 'ORDER_DELETE'
+  | 'PRODUCT_DISCONTINUE'
+  | 'PRODUCT_REACTIVATE'
   | 'ORDER_RESTORE'
   | 'DELIVERY_COMPANY_UPDATE' 
   | 'EMPLOYEE_UPDATE' 
