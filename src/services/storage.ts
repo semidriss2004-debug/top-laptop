@@ -849,54 +849,86 @@ export async function persistStoreKeyWithAck<T>(
   return { savedLocal: true, syncedCloud: false };
 }
 
-/**
- * Atomically appends a newly created customer order to local storage, IndexedDB, and Cloud Blobs
- * and awaits the cloud response so the order is guaranteed to reach the Admin Dashboard immediately.
- */
-export async function appendOrderToCloud<T extends { id: string }>(
-  newOrder: T,
-  currentLocalOrders: T[]
-): Promise<T[]> {
-  const updatedAt = Date.now();
-  const mergedLocal = mergeOrdersById(currentLocalOrders, [newOrder]);
+export interface OrderPriceChange {
+  productId: string;
+  name: string;
+  previousPriceDZD: number;
+  currentPriceDZD: number;
+}
 
-  safeLocalStorageSet(LOCAL_STORAGE_KEY_MAP.orders, mergedLocal);
-  await idbSet('orders', mergedLocal);
-  if (getCloudAuthKey()) {
-    setLocalTimestamp('orders', updatedAt);
-    idbGet<Partial<Record<StoreKey, number>>>('_timestamps').then((existing) => {
-      idbSet('_timestamps', { ...(existing || {}), orders: updatedAt });
-    });
+export interface OrderQuote {
+  items: Array<{ productId: string; name: string; quantity: number; priceDZD: number; lineTotalDZD: number }>;
+  subtotalDZD: number;
+  deliveryFeeDZD: number;
+  totalDZD: number;
+}
+
+/** Thrown when the server refuses an order. `code` says why. */
+export class OrderSubmissionError extends Error {
+  code: string;
+  priceChanges: OrderPriceChange[];
+  quote: OrderQuote | null;
+  constructor(code: string, message: string, priceChanges: OrderPriceChange[] = [], quote: OrderQuote | null = null) {
+    super(message);
+    this.name = 'OrderSubmissionError';
+    this.code = code;
+    this.priceChanges = priceChanges;
+    this.quote = quote;
   }
+}
 
+export function newOrderIdempotencyKey(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return 'ord_' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Submits an order to the server, which numbers, prices and stores it. Resolves
+ * only once the server has confirmed the order; any failure (network, timeout,
+ * refusal, price change) throws, so a failed order can never look successful.
+ * Retrying with the same idempotency key never creates a duplicate.
+ */
+export async function placeOrderOnServer<T extends { id: string }>(
+  orderInput: Record<string, unknown>,
+  idempotencyKey: string,
+  currentLocalOrders: T[]
+): Promise<{ order: T; orders: T[] }> {
+  let res: Response;
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000);
-    const res = await fetch(CLOUD_ENDPOINT, {
+    const timeoutId = setTimeout(() => controller.abort(), 20000);
+    res = await fetch(CLOUD_ENDPOINT, {
       method: 'POST',
       headers: getCloudAuthHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ action: 'appendOrder', order: newOrder, updatedAt }),
+      body: JSON.stringify({ action: 'placeOrder', idempotencyKey, order: orderInput }),
       signal: controller.signal,
     });
     clearTimeout(timeoutId);
-
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.ok && Array.isArray(data.orders)) {
-        const finalMerged = mergeOrdersById(mergedLocal, data.orders);
-        safeLocalStorageSet(LOCAL_STORAGE_KEY_MAP.orders, finalMerged);
-        await idbSet('orders', finalMerged);
-        return finalMerged;
-      }
-    }
   } catch {
-    // Fallback: background persistStoreKey if authenticated and offline/slow network
-    if (getCloudAuthKey()) {
-      persistStoreKey('orders', mergedLocal, true);
-    }
+    throw new OrderSubmissionError('NETWORK', 'Network error while sending the order');
   }
 
-  return mergedLocal;
+  let data: any = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+  if (!res.ok || !data || data.ok !== true || !data.order) {
+    throw new OrderSubmissionError(
+      (data && data.code) || `HTTP_${res.status}`,
+      (data && data.error) || 'The order was not accepted',
+      Array.isArray(data?.priceChanges) ? data.priceChanges : [],
+      data?.quote || null
+    );
+  }
+
+  const order = data.order as T;
+  const merged = mergeOrdersById(currentLocalOrders, Array.isArray(data.orders) ? data.orders : [order]);
+  safeLocalStorageSet(LOCAL_STORAGE_KEY_MAP.orders, merged);
+  await idbSet('orders', merged);
+  return { order, orders: merged };
 }
 
 export function persistStoreBatch(batch: Partial<Record<StoreKey, any>>): void {
