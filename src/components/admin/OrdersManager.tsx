@@ -33,6 +33,20 @@ export const OrdersManager: React.FC<OrdersManagerProps> = ({ onCreateCommercial
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [selectedOrderForBL, setSelectedOrderForBL] = useState<Order | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [statusErrors, setStatusErrors] = useState<Record<string, string>>({});
+  const [pendingStatus, setPendingStatus] = useState<string | null>(null);
+
+  const handleStatusChange = async (orderId: string, status: OrderStatus) => {
+    setPendingStatus(orderId);
+    const res = await updateOrderStatus(orderId, status);
+    setPendingStatus(null);
+    setStatusErrors(prev => {
+      const next = { ...prev };
+      if (res.ok) delete next[orderId];
+      else next[orderId] = res.error || 'Erreur';
+      return next;
+    });
+  };
 
   React.useEffect(() => {
     refreshFromCloud().catch(() => {});
@@ -199,7 +213,8 @@ export const OrdersManager: React.FC<OrdersManagerProps> = ({ onCreateCommercial
                     {/* Status Dropdown */}
                     <select
                       value={order.status}
-                      onChange={(e) => updateOrderStatus(order.id, e.target.value as OrderStatus)}
+                      disabled={pendingStatus === order.id}
+                      onChange={(e) => handleStatusChange(order.id, e.target.value as OrderStatus)}
                       className={`text-xs font-bold rounded-lg px-2.5 py-1.5 border focus:outline-none cursor-pointer ${badge.bg}`}
                     >
                       <option value="new" className="bg-[#091122] text-cyan-300">Reçue (Nouvelle)</option>
@@ -212,6 +227,11 @@ export const OrdersManager: React.FC<OrdersManagerProps> = ({ onCreateCommercial
                       <option value="cancelled" className="bg-[#091122] text-rose-300">Annulée</option>
                       <option value="returned" className="bg-[#091122] text-rose-400">Retournée</option>
                     </select>
+                    {statusErrors[order.id] && (
+                      <span className="w-full text-[11px] text-rose-300 bg-rose-950/50 border border-rose-500/40 rounded-lg px-2 py-1">
+                        {statusErrors[order.id]}
+                      </span>
+                    )}
 
                     {/* Total Price */}
                     <div className="text-end px-2">

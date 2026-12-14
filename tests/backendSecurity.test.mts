@@ -494,7 +494,28 @@ test("4. All 7 employee roles enforce least-privilege read/write RBAC & protect 
   const storedProducts = (await store.get("products")) as { value: Array<Record<string, any>> };
   assert.equal(storedProducts.value[0].purchasePriceDZD, 210000);
   assert.equal(storedProducts.value[0].profitDZD, 35000);
-  assert.equal(storedProducts.value[0].stock, 9);
+  // Stage 4: stock is server-owned. A generic products save keeps the stored stock;
+  // a stock change goes through the adjustStock action (recorded once, by op id).
+  assert.equal(storedProducts.value[0].stock, 6);
+  const pmAdjust = await handler(
+    new Request(PROD_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${prodMgrSession.json.token}`,
+      },
+      body: JSON.stringify({
+        action: "adjustStock",
+        opId: "rbac-test-restock-0001",
+        productId: "tl-rog-strix-g16",
+        quantityChange: 3,
+        type: "in_restock",
+        reason: "test",
+      }),
+    })
+  );
+  assert.equal(pmAdjust.status, 200);
+  assert.equal(((await store.get("products")) as { value: Array<Record<string, any>> }).value[0].stock, 9);
 
   // MANAGER (has manage_employees, NOT SUPER_ADMIN): blocked from modifying or rotating SUPER_ADMIN passcode,
   // and blocked from promoting anyone to SUPER_ADMIN!

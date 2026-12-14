@@ -27,6 +27,8 @@ import {
   persistStoreKeyWithAck,
   persistStoreBatch,
   placeOrderOnServer,
+  callStoreAction,
+  newStockOpId,
   newOrderIdempotencyKey,
   mergeOrdersById,
   idbGet,
@@ -166,11 +168,11 @@ interface StoreContextType {
     quantityChange: number,
     reason: string,
     orderId?: string
-  ) => void;
+  ) => Promise<{ ok: boolean; error?: string }>;
   
   // Orders & Shipping
-  createOrder: (orderData: Omit<Order, 'id' | 'createdAt' | 'status' | 'statusHistory' | 'bonDeLivraisonRef' | 'totalPurchaseCostDZD' | 'netProfitDZD'>, idempotencyKey?: string) => Promise<Order>;
-  updateOrderStatus: (orderId: string, status: OrderStatus, note?: string) => void;
+  createOrder: (orderData: Omit<Order, 'id' | 'createdAt' | 'status' | 'statusHistory' | 'bonDeLivraisonRef' | 'totalPurchaseCostDZD' | 'netProfitDZD'>, idempotencyKey?: string, acceptNow?: boolean) => Promise<Order>;
+  updateOrderStatus: (orderId: string, status: OrderStatus, note?: string) => Promise<{ ok: boolean; error?: string; code?: string }>;
   
   // Delivery Companies & 69 Wilayas
   addDeliveryCompany: (company: Omit<DeliveryCompany, 'id'>) => void;
@@ -785,8 +787,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updateProduct = (id: string, updated: Partial<Product>) => {
-    let stockMovementToAdd: InventoryMovement | null = null;
     let updatedProductName = id;
+    const current = products.find(p => p.id === id);
+    // Stock is owned by the server: a stock change from the product form is sent as
+    // a separate, recorded stock adjustment; the generic save keeps the stored stock.
+    const stockDiff =
+      current && updated.stock !== undefined && updated.stock !== current.stock
+        ? Math.max(0, updated.stock) - current.stock
+        : 0;
+    const { stock: _ignoredStock, ...rest } = updated;
 
     setProducts(prev => {
       const next = prev.map(p => {
@@ -797,26 +806,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const profitDZD = newPrice - newPurchase;
           const profitMarginPercent = newPrice > 0 ? Number(((profitDZD / newPrice) * 100).toFixed(2)) : 0;
 
-          if (updated.stock !== undefined && updated.stock !== p.stock) {
-            const diff = updated.stock - p.stock;
-            stockMovementToAdd = {
-              id: 'mov-' + Date.now().toString(36) + Math.random().toString(36).substring(2, 4),
-              productId: p.id,
-              productName: updatedProductName,
-              sku: updated.sku || p.sku || 'N/A',
-              type: diff > 0 ? 'in_restock' : 'adjustment',
-              quantityChange: diff,
-              previousStock: p.stock,
-              newStock: Math.max(0, updated.stock),
-              reason: 'Ajustement manuel du stock depuis la fiche produit',
-              performedBy: currentEmployee?.name || 'Système',
-              createdAt: new Date().toISOString()
-            };
-          }
-
           return {
             ...p,
-            ...updated,
+            ...rest,
             profitDZD,
             profitMarginPercent,
             updatedAt: new Date().toISOString()
@@ -829,13 +821,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return next;
     });
 
-    if (stockMovementToAdd) {
-      const mov = stockMovementToAdd;
-      setInventoryMovements(prev => {
-        const next = [mov, ...prev];
-        persistStoreKey('inventoryMovements', next, false);
-        return next;
-      });
+    if (stockDiff !== 0) {
+      recordStockMovement(
+        id,
+        stockDiff > 0 ? 'in_restock' : 'adjustment',
+        stockDiff,
+        'Ajustement manuel du stock depuis la fiche produit'
+      );
     }
 
     logActivity('PRODUCT_UPDATE', `Mise à jour du produit ${updatedProductName}`, id);
@@ -852,60 +844,51 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   // Stock Movement Recorder
-  const recordStockMovement = (
+  // Applies the server's view of products after a server-side stock operation.
+  const applyServerProducts = (serverProducts: unknown) => {
+    if (!Array.isArray(serverProducts)) return;
+    const byId = new Map((serverProducts as Product[]).map(p => [p.id, p]));
+    setProducts(prev =>
+      prev.map(p => {
+        const sp = byId.get(p.id);
+        return sp ? { ...p, stock: sp.stock, status: sp.status, updatedAt: sp.updatedAt } : p;
+      })
+    );
+  };
+
+  // Stock Movement Recorder: stock is owned by the server, which applies the change
+  // once (by operation id) and records the inventory movement itself.
+  const recordStockMovement = async (
     productId: string,
     type: StockMovementType,
     quantityChange: number,
     reason: string,
-    orderId?: string
-  ) => {
-    const prod = products.find(p => p.id === productId);
-    const prevStock = prod ? prod.stock : 0;
-    const newStock = Math.max(0, prevStock + quantityChange);
-
-    const movement: InventoryMovement = {
-      id: 'mov-' + Date.now().toString(36) + Math.random().toString(36).substring(2, 4),
+    _orderId?: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!quantityChange) return { ok: true };
+    const { status, data } = await callStoreAction({
+      action: 'adjustStock',
+      opId: newStockOpId(),
       productId,
-      productName: prod?.name || 'Produit',
-      sku: prod?.sku || 'N/A',
-      type,
       quantityChange,
-      previousStock: prevStock,
-      newStock,
-      orderId,
-      reason,
-      performedBy: currentEmployee?.name || 'Système',
-      createdAt: new Date().toISOString()
-    };
-
-    setInventoryMovements(prev => {
-      const next = [movement, ...prev];
-      persistStoreKey('inventoryMovements', next, false);
-      return next;
+      type,
+      reason
     });
-
-    setProducts(prev => {
-      const next = prev.map(p =>
-        p.id === productId
-          ? {
-              ...p,
-              stock: newStock,
-              status: (p.status === 'out_of_stock' ? 'available' : p.status) as Product['status'],
-              updatedAt: new Date().toISOString()
-            }
-          : p
-      );
-      persistStoreKey('products', next, true);
-      return next;
-    });
+    if (status !== 200 || !data?.ok) {
+      return { ok: false, error: data?.error || 'Stock adjustment failed' };
+    }
+    applyServerProducts(data.products);
+    refreshFromCloud().catch(() => {});
+    return { ok: true };
   };
 
-  // Create Order: the server assigns the number, prices, totals, costs and status,
-  // stores it insert-only and deducts stock. License keys are never assigned here;
+  // Create Order: the server assigns the number, prices, totals, costs and status
+  // and stores it insert-only, pending review (stock untouched until acceptance). License keys are never assigned here;
   // authorized employees send them after confirmation and payment.
   const createOrder = async (
     orderData: Omit<Order, 'id' | 'createdAt' | 'status' | 'statusHistory' | 'bonDeLivraisonRef' | 'totalPurchaseCostDZD' | 'netProfitDZD'>,
-    idempotencyKey: string = newOrderIdempotencyKey()
+    idempotencyKey: string = newOrderIdempotencyKey(),
+    acceptNow = false
   ): Promise<Order> => {
     const orderInput = {
       customerName: orderData.customerName,
@@ -930,23 +913,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const { order: savedOrder, orders: syncedOrders } = await placeOrderOnServer<Order>(
       orderInput,
       idempotencyKey,
-      orders
+      orders,
+      { acceptNow }
     );
     setOrders(syncedOrders);
-
-    // Reflect the server-side stock deduction locally until the next sync.
-    setProducts(prev =>
-      prev.map(p => {
-        const ordered = savedOrder.items.find(i => i.productId === p.id);
-        if (!ordered) return p;
-        const newStock = Math.max(0, p.stock - ordered.quantity);
-        return {
-          ...p,
-          stock: newStock,
-          status: (p.status === 'out_of_stock' ? 'available' : p.status) as Product['status'],
-        };
-      })
-    );
+    // Stock is only deducted when an authorized employee accepts the order.
+    if (acceptNow) refreshFromCloud().catch(() => {});
 
     if (currentEmployee) {
       logActivity('ORDER_STATUS_UPDATE', `Nouvelle commande enregistrée ${savedOrder.id} (${savedOrder.customerName})`, savedOrder.id);
@@ -954,52 +926,27 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return savedOrder;
   };
 
-  // Order Status Workflow
-  const updateOrderStatus = (orderId: string, status: OrderStatus, note?: string) => {
-    const existingOrder = orders.find(o => o.id === orderId);
-    if (
-      existingOrder &&
-      (status === 'cancelled' || status === 'returned') &&
-      existingOrder.status !== 'cancelled' &&
-      existingOrder.status !== 'returned'
-    ) {
-      existingOrder.items.forEach(item => {
-        recordStockMovement(
-          item.productId,
-          'return_customer',
-          item.quantity,
-          `Retour/Annulation de la commande ${orderId}`,
-          orderId
-        );
-      });
+  // Order Status Workflow: the server deducts stock on acceptance and restores it on
+  // cancellation/return, each exactly once, and refuses acceptance without stock.
+  const updateOrderStatus = async (
+    orderId: string,
+    status: OrderStatus,
+    note?: string
+  ): Promise<{ ok: boolean; error?: string; code?: string }> => {
+    const { status: http, data } = await callStoreAction({ action: 'orderStatus', orderId, status, note });
+    if (http !== 200 || !data?.ok) {
+      let error = data?.error || 'Status change failed';
+      if (data?.code === 'INSUFFICIENT_STOCK' && Array.isArray(data.shortages)) {
+        error =
+          'Stock insuffisant — commande non acceptée, aucun stock déduit : ' +
+          data.shortages.map((s: any) => `${s.name} (demandé ${s.requested}, disponible ${s.available})`).join(', ');
+      }
+      return { ok: false, error, code: data?.code };
     }
-
-    setOrders(prev => {
-      const next = prev.map(o => {
-        if (o.id === orderId) {
-          const updatedHistory = [
-            ...o.statusHistory,
-            {
-              status,
-              changedAt: new Date().toISOString(),
-              changedBy: currentEmployee?.name || 'Administrateur',
-              note
-            }
-          ];
-
-          return {
-            ...o,
-            status,
-            statusHistory: updatedHistory,
-            updatedAt: new Date().toISOString()
-          };
-        }
-        return o;
-      });
-      persistStoreKey('orders', next, true);
-      return next;
-    });
+    if (Array.isArray(data.orders)) setOrders(prev => mergeOrdersById(prev, data.orders));
+    applyServerProducts(data.products);
     logActivity('ORDER_STATUS_UPDATE', `Statut commande ${orderId} changé vers "${status}"`, orderId);
+    return { ok: true };
   };
 
   // Delivery Companies Management

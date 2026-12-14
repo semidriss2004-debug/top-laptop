@@ -892,8 +892,9 @@ export function newOrderIdempotencyKey(): string {
 export async function placeOrderOnServer<T extends { id: string }>(
   orderInput: Record<string, unknown>,
   idempotencyKey: string,
-  currentLocalOrders: T[]
-): Promise<{ order: T; orders: T[] }> {
+  currentLocalOrders: T[],
+  options?: { acceptNow?: boolean }
+): Promise<{ order: T; orders: T[]; acceptance?: { accepted: boolean; error?: string } }> {
   let res: Response;
   try {
     const controller = new AbortController();
@@ -901,7 +902,7 @@ export async function placeOrderOnServer<T extends { id: string }>(
     res = await fetch(CLOUD_ENDPOINT, {
       method: 'POST',
       headers: getCloudAuthHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ action: 'placeOrder', idempotencyKey, order: orderInput }),
+      body: JSON.stringify({ action: 'placeOrder', idempotencyKey, order: orderInput, acceptNow: options?.acceptNow === true }),
       signal: controller.signal,
     });
     clearTimeout(timeoutId);
@@ -928,7 +929,7 @@ export async function placeOrderOnServer<T extends { id: string }>(
   const merged = mergeOrdersById(currentLocalOrders, Array.isArray(data.orders) ? data.orders : [order]);
   safeLocalStorageSet(LOCAL_STORAGE_KEY_MAP.orders, merged);
   await idbSet('orders', merged);
-  return { order, orders: merged };
+  return { order, orders: merged, acceptance: data.acceptance };
 }
 
 export function persistStoreBatch(batch: Partial<Record<StoreKey, any>>): void {
@@ -983,4 +984,34 @@ export function persistStoreBatch(batch: Partial<Record<StoreKey, any>>): void {
       }
     })
     .catch(() => {});
+}
+
+/**
+ * Calls an authenticated server action (orderStatus, adjustStock, ...). Never
+ * throws: returns the HTTP status and parsed body so callers can show the reason.
+ */
+export async function callStoreAction(body: Record<string, unknown>): Promise<{ status: number; data: any }> {
+  try {
+    const res = await fetch(CLOUD_ENDPOINT, {
+      method: 'POST',
+      headers: getCloudAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body),
+    });
+    let data: any = null;
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+    if (res.status === 401) clearCloudSession(true);
+    return { status: res.status, data };
+  } catch {
+    return { status: 0, data: { ok: false, error: 'Network error' } };
+  }
+}
+
+export function newStockOpId(): string {
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  return 'op_' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }

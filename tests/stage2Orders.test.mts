@@ -142,7 +142,7 @@ test("S2-3. A changed delivery fee is also refused (never silently changed)", as
   assert.equal(res.json.quote.deliveryFeeDZD, 600);
 });
 
-test("S2-4. Retries with the same idempotency key return the same order: no duplicate, stock deducted once", async () => {
+test("S2-4. Retries with the same idempotency key return the same order: no duplicate, no stock taken at submission", async () => {
   const store = seed();
   const h = handlerFor(store);
   const body = { action: "placeOrder", idempotencyKey: "idem-key-0000000004", order: orderInput() };
@@ -153,10 +153,10 @@ test("S2-4. Retries with the same idempotency key return the same order: no dupl
   assert.equal(second.json.duplicate, true);
   assert.equal(second.json.order.id, first.json.order.id);
   assert.equal(store.peekValue("orders").length, 1);
-  assert.equal(store.peekValue("products").find((p: any) => p.id === "p1").stock, 3);
-  const moves = store.peekValue("inventoryMovements");
-  assert.equal(moves.length, 1);
-  assert.equal(moves[0].quantityChange, -2);
+  // Stage 4: a new order waits for review; stock is untouched until acceptance.
+  assert.equal(store.peekValue("products").find((p: any) => p.id === "p1").stock, 5);
+  assert.equal(store.peek("inventoryMovements"), null);
+  assert.deepEqual(store.peekValue("orders")[0].stockDeduction, { status: "pending", cycle: 0 });
 });
 
 test("S2-5. Concurrent retries of one checkout (same key) create exactly one order", async () => {
@@ -227,7 +227,7 @@ test("S2-8. Invalid input is refused and nothing is stored", async () => {
   assert.equal(store.peek("orders"), null);
 });
 
-test("S2-9. Staff orders go through the same server rules and stock is deducted only once", async () => {
+test("S2-9. Staff orders go through the same server rules and start pending review", async () => {
   const store = seed();
   const h = handlerFor(store);
   const token = await loginToken(h, "orders-pass-123");
@@ -239,7 +239,8 @@ test("S2-9. Staff orders go through the same server rules and stock is deducted 
   assert.equal(res.status, 201);
   assert.match(res.json.order.statusHistory[0].changedBy, /Test emp-orders/);
   assert.ok(Array.isArray(res.json.orders));
-  assert.equal(store.peekValue("products").find((p: any) => p.id === "p1").stock, 3);
+  assert.equal(res.json.order.status, "new");
+  assert.equal(store.peekValue("products").find((p: any) => p.id === "p1").stock, 5);
 });
 
 test("S2-10. Generic staff writes cannot create orders or alter server-owned fields, and never lose a concurrent new order", async () => {
@@ -274,7 +275,7 @@ test("S2-10. Generic staff writes cannot create orders or alter server-owned fie
   );
   assert.equal(edit.status, 200);
   stored = store.peekValue("orders");
-  assert.equal(stored[0].status, "confirmed");
+  assert.equal(stored[0].status, "new", "status only changes through the orderStatus action");
   assert.equal(stored[0].createdAt, original.createdAt);
   assert.equal(stored[0].idempotencyKey, "idem-key-0000000010");
 });

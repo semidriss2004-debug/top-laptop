@@ -65,19 +65,24 @@ export const InventoryBarcodeView: React.FC = () => {
   const lowStockCount = products.filter(p => p.stock > 0 && p.stock <= (p.minStockAlert || 3)).length;
   const outOfStockCount = products.filter(p => p.stock <= 0).length;
 
-  const handleApplyStockAdjustment = (e: React.FormEvent) => {
+  const [adjustError, setAdjustError] = useState('');
+  const handleApplyStockAdjustment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!adjustingProduct) return;
 
     const change = adjustType === 'out_sale' || adjustType === 'damaged' ? -Math.abs(adjustQty) : Math.abs(adjustQty);
 
-    recordStockMovement(
+    const res = await recordStockMovement(
       adjustingProduct.id,
       adjustType,
       change,
       adjustReason || `Mouvement manuel (${adjustType})`
     );
-
+    if (!res.ok) {
+      setAdjustError(res.error || 'Erreur');
+      return;
+    }
+    setAdjustError('');
     setAdjustingProduct(null);
   };
 
@@ -277,6 +282,9 @@ export const InventoryBarcodeView: React.FC = () => {
             </div>
 
             <form onSubmit={handleApplyStockAdjustment} className="space-y-3 text-xs">
+              {adjustError && (
+                <div className="p-2 rounded-lg bg-rose-950/50 border border-rose-500/40 text-rose-300">{adjustError}</div>
+              )}
               <div className="bg-[#050A14] p-3 rounded-xl border border-blue-900/40 flex justify-between">
                 <span className="text-slate-400">Stock actuel :</span>
                 <span className="font-bold font-mono text-cyan-300">{adjustingProduct.stock} unités</span>
