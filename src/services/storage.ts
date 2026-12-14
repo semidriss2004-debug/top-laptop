@@ -638,7 +638,13 @@ export function fetchAllCloudAndLocalState(force = false): Promise<Partial<Recor
                 }
                 const localOrders = Array.isArray(result.orders) ? result.orders : [];
                 const remoteOrders = Array.isArray(cloudVal) ? cloudVal : [];
-                const mergedOrders = mergeOrdersById(remoteOrders, localOrders);
+                // Orders are created only by the server, so once the cloud list is known
+                // it is authoritative: an order deleted (moved to the Recycle Bin) on any
+                // device disappears here too instead of being merged back in.
+                const remoteIds = new Set(remoteOrders.map((o: any) => o && o.id));
+                const mergedOrders = hasCloud
+                  ? mergeOrdersById(remoteOrders, localOrders.filter((o: any) => o && remoteIds.has(o.id)))
+                  : mergeOrdersById(remoteOrders, localOrders);
 
                 result.orders = mergedOrders;
                 const maxTs = Math.max(cloudTs, localTs, Date.now());

@@ -16,7 +16,8 @@ import {
   CommercialDocType,
   CommercialDocument,
   DocumentCompanySettings,
-  CustomerRecord
+  CustomerRecord,
+  RecycleBinEntry
 } from '../types';
 import { INITIAL_PRODUCTS, INITIAL_SETTINGS, INITIAL_EMPLOYEES } from '../data/initialProducts';
 import { INITIAL_69_WILAYAS } from '../data/wilayas69';
@@ -173,6 +174,10 @@ interface StoreContextType {
   // Orders & Shipping
   createOrder: (orderData: Omit<Order, 'id' | 'createdAt' | 'status' | 'statusHistory' | 'bonDeLivraisonRef' | 'totalPurchaseCostDZD' | 'netProfitDZD'>, idempotencyKey?: string, acceptNow?: boolean) => Promise<Order>;
   updateOrderStatus: (orderId: string, status: OrderStatus, note?: string) => Promise<{ ok: boolean; error?: string; code?: string }>;
+  deleteOrder: (orderId: string) => Promise<{ ok: boolean; error?: string; entries?: RecycleBinEntry[] }>;
+  fetchRecycleBin: () => Promise<{ ok: boolean; error?: string; entries?: RecycleBinEntry[] }>;
+  restoreDeletedOrder: (orderId: string) => Promise<{ ok: boolean; error?: string; entries?: RecycleBinEntry[] }>;
+  purgeDeletedOrder: (orderId: string) => Promise<{ ok: boolean; error?: string; entries?: RecycleBinEntry[] }>;
   
   // Delivery Companies & 69 Wilayas
   addDeliveryCompany: (company: Omit<DeliveryCompany, 'id'>) => void;
@@ -533,7 +538,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setEmployees(migrated);
     }
     if (Array.isArray(remote.orders)) {
-      setOrders((prev) => mergeOrdersById(prev, remote.orders));
+      // The server's list is authoritative (orders are only created server-side).
+      const remoteIds = new Set(remote.orders.map((o: Order) => o.id));
+      setOrders((prev) => mergeOrdersById(prev.filter(o => remoteIds.has(o.id)), remote.orders));
     }
     if (Array.isArray(remote.inventoryMovements)) {
       setInventoryMovements(remote.inventoryMovements);
@@ -947,6 +954,34 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     applyServerProducts(data.products);
     logActivity('ORDER_STATUS_UPDATE', `Statut commande ${orderId} changé vers "${status}"`, orderId);
     return { ok: true };
+  };
+
+  // Recycle Bin (Super Admin only, enforced by the server)
+  type RecycleBinResult = { ok: boolean; error?: string; entries?: RecycleBinEntry[] };
+  const recycleBinCall = async (body: Record<string, unknown>): Promise<RecycleBinResult> => {
+    const { status, data } = await callStoreAction(body);
+    if (status !== 200 || !data?.ok) return { ok: false, error: data?.error || 'Action refusée' };
+    if (Array.isArray(data.orders)) {
+      const ids = new Set((data.orders as Order[]).map(o => o.id));
+      setOrders(prev => mergeOrdersById(prev.filter(o => ids.has(o.id)), data.orders));
+    }
+    return { ok: true, entries: data.entries || [] };
+  };
+  const deleteOrder = async (orderId: string) => {
+    const r = await recycleBinCall({ action: 'orderDelete', orderId });
+    if (r.ok) logActivity('ORDER_DELETE', `Commande ${orderId} déplacée vers la corbeille`, orderId);
+    return r;
+  };
+  const fetchRecycleBin = () => recycleBinCall({ action: 'recycleBinList' });
+  const restoreDeletedOrder = async (orderId: string) => {
+    const r = await recycleBinCall({ action: 'recycleBinRestore', orderId });
+    if (r.ok) logActivity('ORDER_RESTORE', `Commande ${orderId} restaurée depuis la corbeille`, orderId);
+    return r;
+  };
+  const purgeDeletedOrder = async (orderId: string) => {
+    const r = await recycleBinCall({ action: 'recycleBinPurge', orderId });
+    if (r.ok) logActivity('ORDER_DELETE', `Commande ${orderId} supprimée définitivement`, orderId);
+    return r;
   };
 
   // Delivery Companies Management
@@ -1688,6 +1723,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         recordStockMovement,
         createOrder,
         updateOrderStatus,
+        deleteOrder,
+        fetchRecycleBin,
+        restoreDeletedOrder,
+        purgeDeletedOrder,
         addDeliveryCompany,
         updateDeliveryCompany,
         deleteDeliveryCompany,

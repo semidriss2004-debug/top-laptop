@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CommercialDocType, Order, OrderStatus } from '../../types';
+import { CommercialDocType, Order, OrderStatus, RecycleBinEntry } from '../../types';
 import { useStore } from '../../context/StoreContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { BonDeLivraisonModal } from '../documents/BonDeLivraisonModal';
@@ -17,7 +17,8 @@ import {
   Package, 
   FileText, 
   RotateCcw,
-  RefreshCw
+  RefreshCw,
+  Trash2
 } from 'lucide-react';
 
 interface OrdersManagerProps {
@@ -25,7 +26,37 @@ interface OrdersManagerProps {
 }
 
 export const OrdersManager: React.FC<OrdersManagerProps> = ({ onCreateCommercialDoc }) => {
-  const { orders, updateOrderStatus, hasPermission, refreshFromCloud } = useStore();
+  const {
+    orders,
+    updateOrderStatus,
+    hasPermission,
+    refreshFromCloud,
+    currentEmployee,
+    deleteOrder,
+    fetchRecycleBin,
+    restoreDeletedOrder,
+    purgeDeletedOrder
+  } = useStore();
+  const isSuperAdmin = currentEmployee?.role === 'SUPER_ADMIN';
+  const [showBin, setShowBin] = useState(false);
+  const [binEntries, setBinEntries] = useState<RecycleBinEntry[]>([]);
+  const [binError, setBinError] = useState('');
+
+  const runBin = async (op: Promise<{ ok: boolean; error?: string; entries?: RecycleBinEntry[] }>) => {
+    const r = await op;
+    if (r.ok) {
+      setBinEntries(r.entries || []);
+      setBinError('');
+    } else {
+      setBinError(r.error || 'Erreur');
+    }
+    return r.ok;
+  };
+  const openBin = async () => {
+    setShowBin(v => !v);
+    if (!showBin) await runBin(fetchRecycleBin());
+  };
+  const daysLeft = (iso: string) => Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 86400000));
   const { t, language } = useLanguage();
 
   const [search, setSearch] = useState('');
@@ -105,6 +136,56 @@ export const OrdersManager: React.FC<OrdersManagerProps> = ({ onCreateCommercial
 
   return (
     <div className="space-y-4">
+      {isSuperAdmin && showBin && (
+        <div className="bg-[#080F1C] p-4 rounded-2xl border border-blue-900/40 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-black text-white flex items-center gap-2">
+              <Trash2 className="w-4 h-4 text-cyan-400" />
+              <span>Corbeille des commandes ({binEntries.length})</span>
+            </h3>
+            <span className="text-[11px] text-slate-500">Suppression définitive automatique après 20 jours</span>
+          </div>
+          {binError && (
+            <div className="p-2 rounded-lg bg-rose-950/50 border border-rose-500/40 text-rose-300 text-xs">{binError}</div>
+          )}
+          {binEntries.length === 0 ? (
+            <p className="text-xs text-slate-500">La corbeille est vide.</p>
+          ) : (
+            binEntries.map(entry => (
+              <div key={entry.order.id} className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-[#050A14] border border-blue-900/40 text-xs">
+                <div className="space-y-0.5">
+                  <div className="font-bold text-white font-mono">{entry.order.id} — {entry.order.customerName}</div>
+                  <div className="text-slate-400">
+                    Supprimée le {new Date(entry.deletedAt).toLocaleDateString('fr-DZ')} par {entry.deletedBy} · suppression définitive dans {daysLeft(entry.purgeAfter)} jour(s)
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => runBin(restoreDeletedOrder(entry.order.id))}
+                    className="px-2.5 py-1.5 rounded-lg bg-blue-950/60 text-cyan-300 border border-cyan-500/40 font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Restaurer</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm(`Supprimer définitivement la commande ${entry.order.id} ? Cette action est irréversible.`)) {
+                        runBin(purgeDeletedOrder(entry.order.id));
+                      }
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-rose-950/40 text-rose-300 border border-rose-500/40 font-bold cursor-pointer"
+                  >
+                    Supprimer définitivement
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
       {/* Search & Status Filter Toolbar */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#080F1C] p-4 rounded-2xl border border-blue-900/40">
         <div className="flex items-center gap-2 w-full sm:w-auto">
@@ -127,6 +208,16 @@ export const OrdersManager: React.FC<OrdersManagerProps> = ({ onCreateCommercial
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
             <span>{language === 'ar' ? 'تحديث الطلبات' : 'Actualiser'}</span>
           </button>
+          {isSuperAdmin && (
+            <button
+              type="button"
+              onClick={openBin}
+              className="px-3 py-2 rounded-xl bg-blue-950/60 hover:bg-blue-900/60 text-slate-300 border border-blue-900/60 text-xs font-bold flex items-center gap-1.5 cursor-pointer flex-shrink-0"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{language === 'ar' ? 'سلة المحذوفات' : 'Corbeille'}</span>
+            </button>
+          )}
         </div>
 
         {/* 9 Status Filter Tabs */}
@@ -227,6 +318,26 @@ export const OrdersManager: React.FC<OrdersManagerProps> = ({ onCreateCommercial
                       <option value="cancelled" className="bg-[#091122] text-rose-300">Annulée</option>
                       <option value="returned" className="bg-[#091122] text-rose-400">Retournée</option>
                     </select>
+                    {isSuperAdmin && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!window.confirm(`Déplacer la commande ${order.id} vers la corbeille ?`)) return;
+                          const r = await deleteOrder(order.id);
+                          setStatusErrors(prev => {
+                            const next = { ...prev };
+                            if (r.ok) delete next[order.id];
+                            else next[order.id] = r.error || 'Erreur';
+                            return next;
+                          });
+                          if (r.ok && showBin) setBinEntries(r.entries || []);
+                        }}
+                        title="Supprimer (corbeille)"
+                        className="p-1.5 rounded-lg bg-rose-950/40 text-rose-300 hover:text-white border border-rose-500/30 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                     {statusErrors[order.id] && (
                       <span className="w-full text-[11px] text-rose-300 bg-rose-950/50 border border-rose-500/40 rounded-lg px-2 py-1">
                         {statusErrors[order.id]}
