@@ -29,6 +29,7 @@ import {
 import { normalizeProductList } from "../lib/products.mts";
 import { adjustStock, transitionOrderStatus, type TransitionActor } from "../lib/stockOps.mts";
 import { handleEmployeeAction } from "../lib/employees.mts";
+import { handleFinanceAction } from "../lib/finance.mts";
 import {
   deleteOrderToBin,
   listRecycleBin,
@@ -372,6 +373,9 @@ async function authorizeAndReconcileWrite(
     }
 
     case "products": {
+      if (!p.isSuperAdmin && p.employee.role === "ACCOUNTANT") {
+        return { ok: false, status: 403, error: "Forbidden: accountants cannot modify prices or inventory" };
+      }
       const canAdjustStockOnly =
         !canManageProducts &&
         (perms.has("manage_inventory") ||
@@ -537,6 +541,9 @@ async function authorizeAndReconcileWrite(
     }
 
     case "inventoryMovements": {
+      if (!p.isSuperAdmin && p.employee.role === "ACCOUNTANT") {
+        return { ok: false, status: 403, error: "Forbidden: accountants cannot modify inventory" };
+      }
       const allowed =
         p.isSuperAdmin ||
         perms.has("manage_inventory") ||
@@ -713,10 +720,16 @@ async function appendActivityLog(
   });
 }
 
+/** The ACCOUNTANT role views finance but never changes prices, stock or inventory. */
+function isAccountant(p: AuthenticatedPrincipal): boolean {
+  return !p.isSuperAdmin && p.employee.role === "ACCOUNTANT";
+}
+
 function actorFor(p: AuthenticatedPrincipal): TransitionActor {
   return {
     name: p.sanitizedEmployee.name,
-    canAccept: p.isSuperAdmin || p.permissions.has("manage_orders"),
+    // Accepting / cancelling moves stock, so accountants cannot do it.
+    canAccept: !isAccountant(p) && (p.isSuperAdmin || p.permissions.has("manage_orders")),
     canDeliver: p.permissions.has("manage_delivery"),
   };
 }
@@ -734,6 +747,18 @@ async function handleAuthenticatedAction(
   const cas = store as unknown as CasCapableStore;
   const includeCosts = principal.isSuperAdmin || principal.permissions.has("view_costs_profits");
   const includeLicenseKeys = principal.isSuperAdmin || principal.permissions.has("manage_products");
+
+  const financeResult = await handleFinanceAction(cas, principal, body, now);
+  if (financeResult) {
+    return financeResult.ok ? json(200, { ok: true, ...financeResult.data }) : json(financeResult.status, financeResult);
+  }
+
+  if (
+    isAccountant(principal) &&
+    (body.action === "adjustStock" || body.action === "productSetDiscontinued")
+  ) {
+    return json(403, { ok: false, error: "Forbidden: accountants cannot modify prices or inventory" });
+  }
 
   const employeeResult = await handleEmployeeAction(cas, principal, body, now);
   if (employeeResult) {

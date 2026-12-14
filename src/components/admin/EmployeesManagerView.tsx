@@ -40,7 +40,10 @@ const ALL_PERMISSIONS: { perm: EmployeePermission; label: string }[] = [
   { perm: 'issue_receipt', label: 'Documents : Créer & émettre des Reçus de paiement' },
   { perm: 'cancel_documents', label: 'Documents : Annuler un document émis' },
   { perm: 'manage_document_settings', label: 'Documents : Paramètres légaux & numérotation' },
-  { perm: 'manage_customers', label: 'Base de données Clients B2B (Magasins & Entreprises)' }
+  { perm: 'manage_customers', label: 'Base de données Clients B2B (Magasins & Entreprises)' },
+  { perm: 'view_finance', label: 'Finance : Consulter les rapports financiers' },
+  { perm: 'record_expenses', label: 'Finance : Enregistrer les dépenses (publicité, autres)' },
+  { perm: 'record_salaries', label: 'Finance : Enregistrer les paiements de salaires' }
 ];
 
 export const EmployeesManagerView: React.FC = () => {
