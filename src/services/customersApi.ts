@@ -8,16 +8,14 @@ import {
   LOCAL_STORAGE_KEY_MAP,
   safeLocalStorageSet,
 } from './storage';
+import { BACKEND_ENDPOINTS } from './backendEndpoints';
 
 export type CustomerDbSource = 'server-json-db' | 'netlify-blobs' | 'local-offline';
 
 // The customers database lives in Netlify Blobs (netlify/functions/customers.mts).
-// - On localhost the Vite dev middleware serves /api/customers from data/customers.json.
-// - On Netlify itself the /api/customers redirect points at the function.
-// - On any other host (e.g. Vercel) we call the Netlify function cross-origin so
-//   every device shares the same customers list.
-const NETLIFY_CUSTOMERS_ENDPOINT = 'https://top-laptop-dz-store.netlify.app/.netlify/functions/customers';
-
+// The endpoint is chosen by backendEndpoints.ts: production sites use the
+// production function, previews use isolated preview backends, and on localhost
+// the Vite dev middleware serves /api/customers from data/customers.json.
 function isLocalDevHost(): boolean {
   if (typeof window === 'undefined') return true;
   const host = window.location.hostname;
@@ -26,11 +24,7 @@ function isLocalDevHost(): boolean {
 
 function resolveApiBase(): string {
   if (typeof window === 'undefined') return '/api/customers';
-  const host = window.location.hostname;
-  if (isLocalDevHost() || host.endsWith('.netlify.app')) {
-    return '/api/customers';
-  }
-  return NETLIFY_CUSTOMERS_ENDPOINT;
+  return BACKEND_ENDPOINTS.customersUrl;
 }
 
 const API_BASE = resolveApiBase();

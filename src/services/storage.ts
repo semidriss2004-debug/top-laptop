@@ -4,9 +4,12 @@
 // 2. IndexedDB (unlimited browser storage for large product images without 5MB localStorage QuotaExceededError)
 // 3. LocalStorage fast synchronous cache with modification timestamps
 
+import { BACKEND_ENDPOINTS } from './backendEndpoints';
+
 const IDB_NAME = 'top_laptop_db_v1';
 const IDB_STORE = 'keyval';
-export const CLOUD_ENDPOINT = 'https://top-laptop-dz-store.netlify.app/.netlify/functions/store-data';
+// Production sites use the production backend; previews never do (see backendEndpoints.ts).
+export const CLOUD_ENDPOINT = BACKEND_ENDPOINTS.storeDataUrl;
 const TIMESTAMPS_LS_KEY = 'top_laptop_timestamps_v1';
 const DIRTY_KEYS_LS_KEY = 'top_laptop_dirty_keys_v1';
 const LEGACY_AUTH_KEY_LS = 'top_laptop_auth_key';

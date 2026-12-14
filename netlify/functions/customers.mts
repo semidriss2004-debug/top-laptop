@@ -5,6 +5,7 @@ import {
   evaluateCors,
   type BlobStoreLike,
 } from "../lib/security.mts";
+import { resolveStoreEnvironment, scopedStoreName } from "../lib/environment.mts";
 
 const STORE_NAME = "top-laptop-store";
 const CUSTOMERS_KEY = "customers";
@@ -84,8 +85,10 @@ export interface CustomersHandlerDeps {
 }
 
 export function createCustomersHandler(deps?: CustomersHandlerDeps) {
-  return async (req: Request, _context?: Context): Promise<Response> => {
-    const cors = evaluateCors(req, "GET, POST, PUT, DELETE, OPTIONS");
+  return async (req: Request, context?: Context): Promise<Response> => {
+    // Stage 0 isolation: non-production deploys use the "-preview" store (fail closed).
+    const env = resolveStoreEnvironment(context);
+    const cors = evaluateCors(req, "GET, POST, PUT, DELETE, OPTIONS", env);
     if (!cors.allowed) {
       return jsonResponse(403, { ok: false, error: "Forbidden origin" }, cors.headers);
     }
@@ -98,9 +101,9 @@ export function createCustomersHandler(deps?: CustomersHandlerDeps) {
 
     try {
       const store: BlobStoreLike =
-        deps?.store ?? getStore({ name: STORE_NAME, consistency: "strong" });
+        deps?.store ?? getStore({ name: scopedStoreName(STORE_NAME, env), consistency: "strong" });
 
-      const authResult = await authenticateRequest(req, store, { now: getNow() });
+      const authResult = await authenticateRequest(req, store, { now: getNow(), env });
       if (!authResult.authenticated) {
         return jsonResponse(
           401,
