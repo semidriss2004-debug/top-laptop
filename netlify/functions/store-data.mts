@@ -26,6 +26,7 @@ import {
   scopedStoreName,
   type StoreEnvironment,
 } from "../lib/environment.mts";
+import { normalizeProductList } from "../lib/products.mts";
 import { casUpdate, CasConflictError, envelopeValue, type CasCapableStore } from "../lib/cas.mts";
 import {
   buildServerOrder,
@@ -418,7 +419,7 @@ async function authorizeAndReconcileWrite(
           stockUpdated.push({
             ...prev,
             stock: newStock,
-            status: newStock === 0 ? "out_of_stock" : inc.status || prev.status,
+            status: (inc.status as string) || prev.status,
             updatedAt: new Date().toISOString(),
           });
         }
@@ -615,7 +616,9 @@ async function reconcileAndWriteKey(
       };
       const check = await authorizeAndReconcileWrite(key, incomingValue, view, principal);
       if (!check.ok) return { write: false, result: check };
-      return { write: true, value: { updatedAt, value: check.value }, result: { ok: true } };
+      const value =
+        key === "products" ? normalizeProductList(check.value, new Date(updatedAt).toISOString()) : check.value;
+      return { write: true, value: { updatedAt, value }, result: { ok: true } };
     }
   );
 }
@@ -661,13 +664,17 @@ async function deductStockAtSubmission(
         return {
           ...p,
           stock: newStock,
-          status: newStock === 0 ? "out_of_stock" : p.status === "out_of_stock" ? "available" : p.status,
+          status: p.status,
           updatedAt: new Date(now).toISOString(),
         };
       });
       if (moves.length === 0) return { write: false, result: [] };
       const env = current && typeof current === "object" ? (current as Record<string, unknown>) : {};
-      return { write: true, value: { ...env, updatedAt: now, value: next }, result: moves };
+      return {
+        write: true,
+        value: { ...env, updatedAt: now, value: normalizeProductList(next, new Date(now).toISOString()) },
+        result: moves,
+      };
     }
   );
   if (movements.length === 0) return;
@@ -924,7 +931,7 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
           if (k === "products") {
             data[k] = {
               updatedAt: envelope.updatedAt,
-              value: sanitizeProducts(envelope.value, { includeCosts, includeLicenseKeys }),
+              value: sanitizeProducts(normalizeProductList(envelope.value), { includeCosts, includeLicenseKeys }),
             };
           } else if (k === "employees" && principal) {
             const rawEmps = Array.isArray(envelope.value)

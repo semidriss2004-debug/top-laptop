@@ -890,7 +890,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ? {
               ...p,
               stock: newStock,
-              status: (newStock === 0 ? 'out_of_stock' : 'available') as Product['status'],
+              status: (p.status === 'out_of_stock' ? 'available' : p.status) as Product['status'],
               updatedAt: new Date().toISOString()
             }
           : p
@@ -943,7 +943,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return {
           ...p,
           stock: newStock,
-          status: (newStock === 0 ? 'out_of_stock' : p.status) as Product['status'],
+          status: (p.status === 'out_of_stock' ? 'available' : p.status) as Product['status'],
         };
       })
     );

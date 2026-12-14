@@ -1,4 +1,5 @@
 import React from 'react';
+import { isOrderable } from '../utils/stockAvailability';
 import { Product } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import { useCart } from '../context/CartContext';
@@ -54,7 +55,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, onO
 
   const handleAddToCart = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (product.stock > 0) {
+    if (isOrderable(product)) {
       if (!isItemInCart) {
         addToCart(product, 1);
       } else if (onOrderNow) {
@@ -65,7 +66,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, onO
 
   const handleQuickOrderNow = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (product.stock > 0) {
+    if (isOrderable(product)) {
       if (!isItemInCart) {
         addToCart(product, 1);
       }
@@ -241,7 +242,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, onO
               <MessageCircle className="w-4 h-4" />
             </button>
 
-            {product.stock > 0 && (
+            {isOrderable(product) && (
               <button
                 onClick={handleQuickOrderNow}
                 title={language === 'ar' ? 'اطلب الآن (تأكيد الطلب)' : 'Commander maintenant'}
@@ -253,18 +254,18 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, onO
             )}
 
             <button
-              disabled={product.stock <= 0}
+              disabled={!isOrderable(product)}
               onClick={handleAddToCart}
               title={t('addToCart')}
               className={`p-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer ${
-                product.stock <= 0
+                !isOrderable(product)
                   ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
                   : isItemInCart
                   ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
                   : 'text-white'
               }`}
               style={
-                !isItemInCart && product.stock > 0
+                !isItemInCart && isOrderable(product)
                   ? { backgroundColor: activeTheme.primaryColor }
                   : undefined
               }
