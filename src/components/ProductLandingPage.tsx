@@ -66,7 +66,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
 }) => {
   const { t, language } = useLanguage();
   const { addToCart, addBundleToCart, items, setIsCartOpen } = useCart();
-  const { products, settings, deliveryCompanies } = useStore();
+  const { catalogProducts: products, settings, deliveryCompanies } = useStore();
   const { activeTheme } = useTheme();
 
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
@@ -863,6 +863,21 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                 </span>
               </div>
 
+              {product.discontinued && (
+                <div className="p-3.5 rounded-xl bg-blue-950/60 border border-cyan-500/40 text-slate-200 text-xs sm:text-sm space-y-1">
+                  <p className="font-bold text-cyan-300">
+                    {language === 'ar'
+                      ? 'هذا المنتج لم يعد معروضاً للبيع.'
+                      : "Ce produit n'est plus commercialisé."}
+                  </p>
+                  <p className="text-slate-400">
+                    {language === 'ar'
+                      ? 'اكتشف المنتجات المشابهة المتوفرة أدناه.'
+                      : 'Découvrez ci-dessous des produits similaires disponibles.'}
+                  </p>
+                </div>
+              )}
+
               {/* Product Title */}
               <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-white leading-tight tracking-tight">
                 {product.name}
@@ -1564,7 +1579,9 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                 ? language === 'ar'
                   ? 'اطلب الآن'
                   : 'Commander'
-                : t('outOfStock')}
+                : language === 'ar'
+                ? 'غير متوفر للبيع'
+                : 'Plus commercialisé'}
             </button>
           </div>
         </div>

@@ -46,7 +46,8 @@ import {
 type SortOption = 'default' | 'newest' | 'price_asc' | 'price_desc' | 'promo';
 
 const StorefrontContent: React.FC = () => {
-  const { products, isAdminAuthenticated, settings, deliveryCompanies } = useStore();
+  // `products` includes discontinued items (their URLs stay live); listings use the catalogue.
+  const { products, catalogProducts, isAdminAuthenticated, settings, deliveryCompanies } = useStore();
   const { addToCart, isCartOpen } = useCart();
   const { t, language } = useLanguage();
   const { activeTheme, previewThemeId, stopPreview, setTheme } = useTheme();
@@ -148,7 +149,7 @@ const StorefrontContent: React.FC = () => {
 
     updateSeoMetadata({
       product: activeProduct,
-      allProducts: products,
+      allProducts: catalogProducts,
       category: activeCat,
       categoryLabel: activeCat ? getCategoryLabel(activeCat, language) : '',
       language,
@@ -241,7 +242,7 @@ const StorefrontContent: React.FC = () => {
       .split(/\s+/)
       .filter(Boolean);
 
-    const matched = products.filter(product => {
+    const matched = catalogProducts.filter(product => {
       let matchesSearch = true;
       if (keywords.length > 0) {
         const searchablePool = normalizeText(
@@ -338,7 +339,7 @@ const StorefrontContent: React.FC = () => {
       subFr: 'RTX 4060 / 4070 / 4080',
       icon: Gamepad2,
       accent: 'from-cyan-500/20 to-blue-600/10 border-cyan-500/40 text-cyan-400',
-      count: products.filter(p => p.category === 'gaming').length
+      count: catalogProducts.filter(p => p.category === 'gaming').length
     },
     {
       id: 'professional',
@@ -348,7 +349,7 @@ const StorefrontContent: React.FC = () => {
       subFr: 'MacBook Pro • OLED • WS',
       icon: Laptop,
       accent: 'from-blue-500/20 to-indigo-600/10 border-blue-500/40 text-blue-400',
-      count: products.filter(p => p.category === 'professional').length
+      count: catalogProducts.filter(p => p.category === 'professional').length
     },
     {
       id: 'business',
@@ -358,7 +359,7 @@ const StorefrontContent: React.FC = () => {
       subFr: 'ThinkPad • Latitude • EliteBook',
       icon: Briefcase,
       accent: 'from-emerald-500/20 to-teal-600/10 border-emerald-500/40 text-emerald-400',
-      count: products.filter(p => p.category === 'business').length
+      count: catalogProducts.filter(p => p.category === 'business').length
     },
     {
       id: 'software_digital',
@@ -368,7 +369,7 @@ const StorefrontContent: React.FC = () => {
       subFr: 'Windows • Office • Antivirus',
       icon: Key,
       accent: 'from-indigo-500/20 to-purple-600/10 border-indigo-500/40 text-indigo-400',
-      count: products.filter(p => p.category === 'software_digital').length
+      count: catalogProducts.filter(p => p.category === 'software_digital').length
     },
     {
       id: 'laptop_bags_cases',
@@ -378,7 +379,7 @@ const StorefrontContent: React.FC = () => {
       subFr: 'Protection antichoc & étanche',
       icon: Sparkles,
       accent: 'from-amber-500/20 to-orange-600/10 border-amber-500/40 text-amber-400',
-      count: products.filter(p => p.category === 'laptop_bags_cases').length
+      count: catalogProducts.filter(p => p.category === 'laptop_bags_cases').length
     }
   ];
 

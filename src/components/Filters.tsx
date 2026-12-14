@@ -41,7 +41,7 @@ export const Filters: React.FC<FiltersProps> = ({
   resultsCount
 }) => {
   const { t, language } = useLanguage();
-  const { products } = useStore();
+  const { catalogProducts: products } = useStore();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const categories = [

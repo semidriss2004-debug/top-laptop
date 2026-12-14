@@ -174,6 +174,9 @@ interface StoreContextType {
   // Orders & Shipping
   createOrder: (orderData: Omit<Order, 'id' | 'createdAt' | 'status' | 'statusHistory' | 'bonDeLivraisonRef' | 'totalPurchaseCostDZD' | 'netProfitDZD'>, idempotencyKey?: string, acceptNow?: boolean) => Promise<Order>;
   updateOrderStatus: (orderId: string, status: OrderStatus, note?: string) => Promise<{ ok: boolean; error?: string; code?: string }>;
+  /** Products shown in listings and search (discontinued products excluded). */
+  catalogProducts: Product[];
+  setProductDiscontinued: (productId: string, discontinued: boolean) => Promise<{ ok: boolean; error?: string }>;
   deleteOrder: (orderId: string) => Promise<{ ok: boolean; error?: string; entries?: RecycleBinEntry[] }>;
   fetchRecycleBin: () => Promise<{ ok: boolean; error?: string; entries?: RecycleBinEntry[] }>;
   restoreDeletedOrder: (orderId: string) => Promise<{ ok: boolean; error?: string; entries?: RecycleBinEntry[] }>;
@@ -956,6 +959,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return { ok: true };
   };
 
+  const catalogProducts = React.useMemo(() => products.filter(p => !p.discontinued), [products]);
+
+  const setProductDiscontinued = async (productId: string, discontinued: boolean) => {
+    const { status, data } = await callStoreAction({ action: 'productSetDiscontinued', productId, discontinued });
+    if (status !== 200 || !data?.ok) return { ok: false, error: data?.error || 'Action refusée' };
+    if (Array.isArray(data.products)) {
+      const byId = new Map((data.products as Product[]).map(p => [p.id, p]));
+      setProducts(prev => prev.map(p => {
+        const sp = byId.get(p.id);
+        return sp ? { ...p, discontinued: sp.discontinued, discontinuedAt: sp.discontinuedAt, discontinuedBy: sp.discontinuedBy } : p;
+      }));
+    }
+    refreshFromCloud().catch(() => {});
+    return { ok: true };
+  };
+
   // Recycle Bin (Super Admin only, enforced by the server)
   type RecycleBinResult = { ok: boolean; error?: string; entries?: RecycleBinEntry[] };
   const recycleBinCall = async (body: Record<string, unknown>): Promise<RecycleBinResult> => {
@@ -1724,6 +1743,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         createOrder,
         updateOrderStatus,
         deleteOrder,
+        catalogProducts,
+        setProductDiscontinued,
         fetchRecycleBin,
         restoreDeletedOrder,
         purgeDeletedOrder,
