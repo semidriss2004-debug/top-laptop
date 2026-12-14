@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { isOrderable } from '../utils/stockAvailability';
 import { useLanguage } from '../context/LanguageContext';
 import { useStore } from '../context/StoreContext';
 import { Product } from '../types';
@@ -262,7 +263,7 @@ export const Hero: React.FC<HeroProps> = ({
                     >
                       {t('viewDetails')}
                     </button>
-                    {onOrderProduct && featured.stock > 0 && (
+                    {onOrderProduct && isOrderable(featured) && (
                       <button
                         type="button"
                         onClick={() => onOrderProduct(featured)}

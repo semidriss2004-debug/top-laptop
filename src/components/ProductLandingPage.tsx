@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { isOrderable, maxCartQuantity, zeroStockLabel } from '../utils/stockAvailability';
 import { Product } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import { useCart } from '../context/CartContext';
@@ -286,14 +287,14 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   };
 
   const handleAddMainToCart = () => {
-    if (product.stock <= 0) return;
+    if (!isOrderable(product)) return;
     addToCart(product, quantity);
     setJustAddedMain(true);
     setTimeout(() => setJustAddedMain(false), 2200);
   };
 
   const handleOrderNow = () => {
-    if (product.stock <= 0) return;
+    if (!isOrderable(product)) return;
     if (!isItemInCart) {
       addToCart(product, quantity, { openDrawer: false });
     }
@@ -328,11 +329,11 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
 
   const handleAddBundleWithoutLeaving = () => {
     const entries: { product: Product; quantity: number }[] = [];
-    if (product.stock > 0) {
+    if (isOrderable(product)) {
       entries.push({ product, quantity });
     }
     selectedAccessories.forEach((acc) => {
-      if (acc.stock > 0) {
+      if (isOrderable(acc)) {
         entries.push({ product: acc, quantity: 1 });
       }
     });
@@ -893,7 +894,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                 ) : (
                   <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-950/60 border border-rose-500/40 text-rose-300">
                     <span className="w-2 h-2 rounded-full bg-rose-400" />
-                    <span>{t('outOfStock')}</span>
+                    <span>{zeroStockLabel(language)}</span>
                   </span>
                 )}
 
@@ -971,7 +972,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                     <button
                       type="button"
                       onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                      disabled={product.stock <= 0}
+                      disabled={!isOrderable(product)}
                       className="w-9 h-9 flex items-center justify-center text-slate-300 hover:text-white rounded-lg hover:bg-blue-900/40 font-bold text-base cursor-pointer disabled:opacity-40"
                       aria-label="Decrease quantity"
                     >
@@ -983,9 +984,9 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                     <button
                       type="button"
                       onClick={() =>
-                        setQuantity((q) => Math.min(product.stock || 99, q + 1))
+                        setQuantity((q) => Math.min(maxCartQuantity(product), q + 1))
                       }
-                      disabled={product.stock <= 0}
+                      disabled={!isOrderable(product)}
                       className="w-9 h-9 flex items-center justify-center text-slate-300 hover:text-white rounded-lg hover:bg-blue-900/40 font-bold text-base cursor-pointer disabled:opacity-40"
                       aria-label="Increase quantity"
                     >
@@ -996,10 +997,10 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                   {/* Add to Cart Button */}
                   <button
                     type="button"
-                    disabled={product.stock <= 0}
+                    disabled={!isOrderable(product)}
                     onClick={handleAddMainToCart}
                     className={`flex-1 min-w-[180px] py-3 px-5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                      product.stock <= 0
+                      !isOrderable(product)
                         ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
                         : justAddedMain || isItemInCart
                         ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-md'
@@ -1032,15 +1033,15 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                 {/* Primary Order Now CTA */}
                 <button
                   type="button"
-                  disabled={product.stock <= 0}
+                  disabled={!isOrderable(product)}
                   onClick={handleOrderNow}
                   className={`w-full py-4 px-5 rounded-2xl font-black text-sm sm:text-base flex items-center justify-center gap-2.5 transition-all transform active:scale-[0.99] cursor-pointer ${
-                    product.stock <= 0
+                    !isOrderable(product)
                       ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
                       : 'text-white shadow-[0_0_28px_rgba(0,212,255,0.35)] hover:brightness-110'
                   }`}
                   style={
-                    product.stock > 0
+                    isOrderable(product)
                       ? {
                           background: `linear-gradient(135deg, ${activeTheme.primaryColor}, ${activeTheme.accentColor})`,
                         }
@@ -1108,7 +1109,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
       {/* MAIN CONTENT CONTAINER BELOW HERO */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-10 space-y-12">
         {/* SECTION 3: SMART ACCESSORY RECOMMENDATIONS (FREQUENTLY BOUGHT TOGETHER) */}
-        {smartAccessories.length > 0 && product.stock > 0 && (
+        {smartAccessories.length > 0 && isOrderable(product) && (
           <section className="rounded-3xl bg-gradient-to-br from-[#091224] via-[#070E1C] to-[#060A14] border border-cyan-500/30 p-5 sm:p-7 shadow-[0_12px_40px_rgba(0,0,0,0.45)] space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-blue-900/40 pb-4">
               <div>
@@ -1539,7 +1540,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
           <div className="flex items-center gap-2 flex-shrink-0">
             <button
               type="button"
-              disabled={product.stock <= 0}
+              disabled={!isOrderable(product)}
               onClick={handleAddMainToCart}
               className="p-2.5 rounded-xl bg-[#0F1E38] border border-cyan-500/40 text-cyan-300 disabled:opacity-40 cursor-pointer"
               aria-label={t('addToCart')}
@@ -1548,18 +1549,18 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
             </button>
             <button
               type="button"
-              disabled={product.stock <= 0}
+              disabled={!isOrderable(product)}
               onClick={handleOrderNow}
               className="px-4 py-2.5 rounded-xl font-black text-xs text-white shadow-lg disabled:bg-slate-800 disabled:text-slate-500 cursor-pointer"
               style={
-                product.stock > 0
+                isOrderable(product)
                   ? {
                       background: `linear-gradient(135deg, ${activeTheme.primaryColor}, ${activeTheme.accentColor})`,
                     }
                   : undefined
               }
             >
-              {product.stock > 0
+              {isOrderable(product)
                 ? language === 'ar'
                   ? 'اطلب الآن'
                   : 'Commander'

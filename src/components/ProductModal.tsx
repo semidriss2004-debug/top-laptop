@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { isOrderable, zeroStockLabel } from '../utils/stockAvailability';
 import { Product } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import { useCart } from '../context/CartContext';
@@ -62,13 +63,13 @@ export const ProductModal: React.FC<ProductModalProps> = ({ product, onClose, on
   };
 
   const handleAddToCart = () => {
-    if (product.stock > 0) {
+    if (isOrderable(product)) {
       addToCart(product, quantity);
     }
   };
 
   const handleDirectOrder = () => {
-    if (product.stock > 0) {
+    if (isOrderable(product)) {
       if (!isItemInCart) {
         addToCart(product, quantity);
       }
@@ -224,7 +225,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({ product, onClose, on
                 <div className="mt-3 flex items-center gap-4 text-xs font-medium">
                   <span className="flex items-center gap-1.5 text-emerald-400">
                     <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                    <span>{product.stock > 0 ? `${t('inStock')} (${product.stock})` : t('outOfStock')}</span>
+                    <span>{product.stock > 0 ? `${t('inStock')} (${product.stock})` : zeroStockLabel(language)}</span>
                   </span>
 
                   {product.warrantyMonths && (
@@ -351,17 +352,17 @@ export const ProductModal: React.FC<ProductModalProps> = ({ product, onClose, on
                   </div>
 
                   <button
-                    disabled={product.stock <= 0}
+                    disabled={!isOrderable(product)}
                     onClick={handleAddToCart}
                     className={`flex-1 py-3 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-md cursor-pointer ${
-                      product.stock <= 0
+                      !isOrderable(product)
                         ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
                         : isItemInCart
                         ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
                         : 'text-white'
                     }`}
                     style={
-                      !isItemInCart && product.stock > 0
+                      !isItemInCart && isOrderable(product)
                         ? { 
                             background: `linear-gradient(135deg, ${activeTheme.primaryColor}, ${activeTheme.accentColor})`,
                             boxShadow: activeTheme.glowEffect
@@ -384,7 +385,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({ product, onClose, on
                 </div>
 
                 {/* Direct 1-Click Order / Checkout Button */}
-                {product.stock > 0 && (
+                {isOrderable(product) && (
                   <button
                     onClick={handleDirectOrder}
                     className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-black text-sm flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(0,212,255,0.35)] transition-all cursor-pointer"

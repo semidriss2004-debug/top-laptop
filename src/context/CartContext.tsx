@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { isOrderable, maxCartQuantity } from '../utils/stockAvailability';
 import { Product, CartItem } from '../types';
 import { trackAddToCart } from '../utils/metaPixel';
 
@@ -44,11 +45,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (existing) {
         return prev.map(item =>
           item.product.id === product.id
-            ? { ...item, quantity: Math.min(item.quantity + quantity, product.stock || 99) }
+            ? { ...item, quantity: Math.min(item.quantity + quantity, maxCartQuantity(product)) }
             : item
         );
       }
-      return [...prev, { product, quantity: Math.min(quantity, product.stock || 99) }];
+      return [...prev, { product, quantity: Math.min(quantity, maxCartQuantity(product)) }];
     });
     if (options?.openDrawer !== false) {
       setIsCartOpen(true);
@@ -59,7 +60,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     entries: { product: Product; quantity: number }[],
     options?: { openDrawer?: boolean }
   ) => {
-    const validEntries = entries.filter(e => e.product.stock > 0 && e.quantity > 0);
+    const validEntries = entries.filter(e => isOrderable(e.product) && e.quantity > 0);
     if (validEntries.length === 0) return;
 
     validEntries.forEach(({ product, quantity }) => {
@@ -70,7 +71,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const next = [...prev];
       for (const { product, quantity } of validEntries) {
         const idx = next.findIndex(item => item.product.id === product.id);
-        const maxStock = product.stock || 99;
+        const maxStock = maxCartQuantity(product);
         if (idx !== -1) {
           next[idx] = {
             ...next[idx],
@@ -100,7 +101,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setItems(prev =>
       prev.map(item => {
         if (item.product.id === productId) {
-          const maxStock = item.product.stock || 99;
+          const maxStock = maxCartQuantity(item.product);
           return { ...item, quantity: Math.min(quantity, maxStock) };
         }
         return item;
