@@ -15,7 +15,7 @@ function seed(products: unknown[]) {
     wilayas: env(wilayas),
     employees: env([
       employee("emp-sa", "SUPER_ADMIN", "super-admin-pass"),
-      employee("emp-inv", "SALES_AGENT", "inventory-pass-1", ["manage_inventory"]),
+      employee("emp-inv", "SALES_AGENT", "inventory-pass-1", ["manage_products"]),
     ]),
   });
 }
@@ -43,6 +43,9 @@ test("S3-2. Stock reaching zero keeps the product available (never marked out_of
   const store = seed([{ id: "p", name: "P", priceDZD: 500, stock: 2, status: "available" }]);
   const r = await call(h(store), { action: "placeOrder", idempotencyKey: "idem-zero-stock-0002", order: order("p", 2, 500) });
   assert.equal(r.status, 201);
+  const token = await loginToken(h(store), "super-admin-pass");
+  const acc = await call(h(store), { action: "orderStatus", orderId: r.json.order.id, status: "confirmed" }, { token });
+  assert.equal(acc.status, 200, JSON.stringify(acc.json));
   const p = store.peekValue("products")[0];
   assert.equal(p.stock, 0);
   assert.equal(p.status, "available");
@@ -60,13 +63,13 @@ test("S3-3. Legacy out_of_stock products are served as available and persisted w
   // Any server-side products write persists the conversion
   const token = await loginToken(h(store), "inventory-pass-1");
   const stored = store.peekValue("products");
-  const w = await call(h(store), { key: "products", value: stored.map((p: any) => ({ ...p, stock: p.id === "b" ? 5 : p.stock })) }, { token });
+  const w = await call(h(store), { key: "products", value: stored.map((p: any) => ({ ...p, name: p.name + "!" })) }, { token });
   assert.equal(w.status, 200, JSON.stringify(w.json));
   const after = store.peekValue("products");
   assert.equal(after[0].status, "available");
   assert.equal(after[0].statusMigratedFrom, "out_of_stock");
   assert.equal(after[0].stock, 0, "stock unchanged");
-  assert.equal(after[1].stock, 5);
+  assert.equal(after[1].stock, 4);
   assert.equal(after[1].statusMigratedFrom, undefined);
   assert.deepEqual(migratedProducts(after).map((p) => p.id), ["a"], "list after conversion");
 });

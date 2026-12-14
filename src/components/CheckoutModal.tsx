@@ -34,7 +34,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 }) => {
   const { items, subtotalDZD, clearCart } = useCart();
   const { t, language } = useLanguage();
-  const { wilayas, deliveryCompanies, createOrder } = useStore();
+  const { wilayas, deliveryCompanies, createOrder, currentEmployee, hasPermission } = useStore();
+  const canAcceptOrders = Boolean(currentEmployee) && hasPermission('manage_orders');
+  const [acceptNow, setAcceptNow] = useState(false);
 
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -208,7 +210,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         paymentMethod,
         paymentStatus: 'pending',
         notes: notes.trim()
-      }, idempotencyKey);
+      }, idempotencyKey, canAcceptOrders && acceptNow);
 
       trackPurchase(newOrder);
       clearCart();
@@ -618,6 +620,18 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               </span>
             </div>
           </div>
+
+          {canAcceptOrders && (
+            <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={acceptNow}
+                onChange={(e) => setAcceptNow(e.target.checked)}
+                className="accent-cyan-500"
+              />
+              <span>Créer et accepter la commande (déduit le stock si disponible)</span>
+            </label>
+          )}
 
           {/* Submit Button */}
           <button

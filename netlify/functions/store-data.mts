@@ -27,6 +27,7 @@ import {
   type StoreEnvironment,
 } from "../lib/environment.mts";
 import { normalizeProductList } from "../lib/products.mts";
+import { adjustStock, transitionOrderStatus, type TransitionActor } from "../lib/stockOps.mts";
 import { casUpdate, CasConflictError, envelopeValue, type CasCapableStore } from "../lib/cas.mts";
 import {
   buildServerOrder,
@@ -542,7 +543,22 @@ async function authorizeAndReconcileWrite(
           error: "Forbidden: inventory permission required",
         };
       }
-      return { ok: true, value: incomingValue };
+      if (!Array.isArray(incomingValue)) {
+        return { ok: false, status: 400, error: "inventoryMovements must be an array" };
+      }
+      // Append-only merge: the server records movements itself, so a client list can
+      // add entries but never erase or rewrite existing ones.
+      const existingMovesRaw = unwrapBlobEnvelope(
+        await store.get("inventoryMovements", { type: "json", consistency: "strong" })
+      );
+      const existingMoves = Array.isArray(existingMovesRaw)
+        ? (existingMovesRaw as Record<string, unknown>[])
+        : [];
+      const seenMoveIds = new Set(existingMoves.map((m) => String(m.id)));
+      const added = (incomingValue as Record<string, unknown>[]).filter(
+        (m) => m && typeof m === "object" && typeof m.id === "string" && !seenMoveIds.has(m.id)
+      );
+      return { ok: true, value: [...added, ...existingMoves].slice(0, 5000) };
     }
 
     case "activityLogs": {
@@ -577,7 +593,14 @@ async function authorizeAndReconcileWrite(
  * Fields the server owns on an existing order. A generic orders write from a
  * staff client can never change them (they are restored from the stored copy).
  */
-const SERVER_OWNED_ORDER_FIELDS = ["createdAt", "idempotencyKey", "stockDeduction"] as const;
+// Status changes go through the orderStatus action (stock is tied to them).
+const SERVER_OWNED_ORDER_FIELDS = [
+  "createdAt",
+  "idempotencyKey",
+  "stockDeduction",
+  "status",
+  "statusHistory",
+] as const;
 
 function protectServerOrderFields(existingRaw: unknown, merged: OrderLike[]): OrderLike[] {
   const existing = Array.isArray(existingRaw) ? (existingRaw as OrderLike[]) : [];
@@ -591,6 +614,21 @@ function protectServerOrderFields(existingRaw: unknown, merged: OrderLike[]): Or
       else delete (next as Record<string, unknown>)[f];
     }
     return next;
+  });
+}
+
+/**
+ * Stock of existing products is owned by the server (order acceptance, cancellation
+ * and the adjustStock action). A generic products save keeps the stored stock; only
+ * a newly created product takes the stock it was created with.
+ */
+function preserveServerStock(existingRaw: unknown, incoming: unknown): unknown {
+  if (!Array.isArray(incoming)) return incoming;
+  const existing = Array.isArray(existingRaw) ? (existingRaw as Record<string, unknown>[]) : [];
+  const stockById = new Map(existing.map((p) => [String(p?.id), p?.stock]));
+  return (incoming as Record<string, unknown>[]).map((p) => {
+    if (!p || typeof p !== "object" || !stockById.has(String(p.id))) return p;
+    return { ...p, stock: stockById.get(String(p.id)) };
   });
 }
 
@@ -616,9 +654,17 @@ async function reconcileAndWriteKey(
       };
       const check = await authorizeAndReconcileWrite(key, incomingValue, view, principal);
       if (!check.ok) return { write: false, result: check };
-      const value =
-        key === "products" ? normalizeProductList(check.value, new Date(updatedAt).toISOString()) : check.value;
-      return { write: true, value: { updatedAt, value }, result: { ok: true } };
+      if (key === "products") {
+        const envelope: Record<string, unknown> =
+          current && typeof current === "object" ? { ...(current as Record<string, unknown>) } : {};
+        const value = normalizeProductList(
+          preserveServerStock(envelopeValue(current), check.value),
+          new Date(updatedAt).toISOString()
+        );
+        // Keep the stock-operation ledger stored alongside the products.
+        return { write: true, value: { ...envelope, updatedAt, value }, result: { ok: true } };
+      }
+      return { write: true, value: { updatedAt, value: check.value }, result: { ok: true } };
     }
   );
 }
@@ -628,63 +674,74 @@ function listValue<T>(raw: unknown): T[] | null {
   return Array.isArray(v) ? (v as T[]) : null;
 }
 
-async function deductStockAtSubmission(
+function actorFor(p: AuthenticatedPrincipal): TransitionActor {
+  return {
+    name: p.sanitizedEmployee.name,
+    canAccept: p.isSuperAdmin || p.permissions.has("manage_orders"),
+    canDeliver: p.permissions.has("manage_delivery"),
+  };
+}
+
+const STOCK_MOVEMENT_TYPES = new Set(["in_restock", "out_sale", "return_customer", "adjustment", "damaged"]);
+
+async function handleAuthenticatedAction(
+  body: Record<string, unknown>,
   store: BlobStoreLike,
-  order: Record<string, unknown>,
-  performedBy: string,
+  principal: AuthenticatedPrincipal,
+  headers: Record<string, string>,
   now: number
-): Promise<void> {
-  const items = (order.items as Array<{ productId: string; quantity: number }>) || [];
-  const movements = await casUpdate<Record<string, unknown>[]>(
-    store as unknown as CasCapableStore,
-    "products",
-    (current) => {
-      const products = listValue<Record<string, unknown>>(current);
-      if (!products) return { write: false, result: [] };
-      const moves: Record<string, unknown>[] = [];
-      const next = products.map((p) => {
-        const item = items.find((it) => it.productId === p.id);
-        if (!item || typeof p.stock !== "number") return p;
-        const prevStock = p.stock as number;
-        const newStock = Math.max(0, prevStock - item.quantity);
-        moves.push({
-          id: `mov-${order.id}-${String(p.id)}`,
-          productId: p.id,
-          productName: p.name || "Produit",
-          sku: p.sku || "N/A",
-          type: "out_sale",
-          quantityChange: newStock - prevStock,
-          previousStock: prevStock,
-          newStock,
-          orderId: order.id,
-          reason: `Commande ${String(order.id)}`,
-          performedBy,
-          createdAt: new Date(now).toISOString(),
-        });
-        return {
-          ...p,
-          stock: newStock,
-          status: p.status,
-          updatedAt: new Date(now).toISOString(),
-        };
-      });
-      if (moves.length === 0) return { write: false, result: [] };
-      const env = current && typeof current === "object" ? (current as Record<string, unknown>) : {};
-      return {
-        write: true,
-        value: { ...env, updatedAt: now, value: normalizeProductList(next, new Date(now).toISOString()) },
-        result: moves,
-      };
+): Promise<Response | null> {
+  const json = (status: number, payload: unknown) => new Response(JSON.stringify(payload), { status, headers });
+  const cas = store as unknown as CasCapableStore;
+  const includeCosts = principal.isSuperAdmin || principal.permissions.has("view_costs_profits");
+  const includeLicenseKeys = principal.isSuperAdmin || principal.permissions.has("manage_products");
+
+  if (body.action === "orderStatus") {
+    const r = await transitionOrderStatus(cas, {
+      orderId: typeof body.orderId === "string" ? body.orderId : "",
+      target: typeof body.status === "string" ? body.status : "",
+      note: typeof body.note === "string" ? body.note : undefined,
+      actor: actorFor(principal),
+      now,
+    });
+    if (!r.ok) return json(r.status, r);
+    return json(200, {
+      ok: true,
+      order: (sanitizeOrdersForRole([r.order], { includeCosts, includeLicenseKeys }) as unknown[])[0],
+      orders: sanitizeOrdersForRole(r.orders, { includeCosts, includeLicenseKeys }),
+      ...(r.products ? { products: sanitizeProducts(r.products, { includeCosts, includeLicenseKeys }) } : {}),
+    });
+  }
+
+  if (body.action === "adjustStock") {
+    const perms = principal.permissions;
+    if (!principal.isSuperAdmin && !perms.has("manage_inventory") && !perms.has("manage_products")) {
+      return json(403, { ok: false, error: "Forbidden: inventory permission required" });
     }
-  );
-  if (movements.length === 0) return;
-  await casUpdate<null>(store as unknown as CasCapableStore, "inventoryMovements", (current) => {
-    const list = listValue<Record<string, unknown>>(current) || [];
-    const seen = new Set(list.map((m) => String(m.id)));
-    const fresh = movements.filter((m) => !seen.has(String(m.id)));
-    if (fresh.length === 0) return { write: false, result: null };
-    return { write: true, value: { updatedAt: now, value: [...fresh, ...list].slice(0, 5000) }, result: null };
-  });
+    const productId = typeof body.productId === "string" ? body.productId : "";
+    const change = Number(body.quantityChange);
+    const type = typeof body.type === "string" && STOCK_MOVEMENT_TYPES.has(body.type) ? body.type : "adjustment";
+    const opId = typeof body.opId === "string" && /^[A-Za-z0-9_-]{8,128}$/.test(body.opId) ? body.opId : "";
+    if (!productId || !Number.isInteger(change) || change === 0 || Math.abs(change) > 100000 || !opId) {
+      return json(400, { ok: false, error: "Invalid stock adjustment" });
+    }
+    const r = await adjustStock(cas, {
+      opId,
+      productId,
+      quantityChange: change,
+      type,
+      reason: typeof body.reason === "string" ? body.reason.slice(0, 300) : "Ajustement manuel",
+      performedBy: principal.sanitizedEmployee.name,
+      now,
+    });
+    if (!r.ok) return json(409, { ok: false, error: "Stock adjustment refused" });
+    return json(200, {
+      ok: true,
+      applied: r.applied,
+      products: sanitizeProducts(r.products, { includeCosts, includeLicenseKeys }),
+    });
+  }
+  return null;
 }
 
 type PlaceOrderOutcome =
@@ -763,6 +820,8 @@ async function handlePlaceOrder(
           },
         };
       }
+      // New orders wait for review: stock is deducted only on acceptance.
+      built.order.stockDeduction = { status: "pending", cycle: 0 };
       // Insert only: the new order is prepended; existing orders are untouched.
       const next = [built.order, ...list];
       return {
@@ -777,12 +836,24 @@ async function handlePlaceOrder(
     return new Response(JSON.stringify(outcome.payload), { status: outcome.status, headers });
   }
 
-  if (outcome.kind === "created") {
-    try {
-      await deductStockAtSubmission(store, outcome.order, createdBy, now);
-    } catch (error) {
-      // The order is safely stored; stock can be corrected by staff. Never fail the order.
-      console.error("Stock deduction after order creation failed:", error);
+  // Stock is never deducted at submission: the order waits for review. Staff with
+  // manage_orders may ask to accept it immediately ("Create and Accept").
+  let acceptance: Record<string, unknown> | null = null;
+  let finalOrder = outcome.order;
+  let finalOrders = outcome.orders;
+  if (outcome.kind === "created" && body.acceptNow === true && principal && actorFor(principal).canAccept) {
+    const accepted = await transitionOrderStatus(store as unknown as CasCapableStore, {
+      orderId: String(outcome.order.id),
+      target: "confirmed",
+      actor: actorFor(principal),
+      now,
+    });
+    if (accepted.ok) {
+      finalOrder = accepted.order;
+      finalOrders = accepted.orders;
+      acceptance = { accepted: true };
+    } else {
+      acceptance = { accepted: false, code: accepted.code, error: accepted.error, shortages: accepted.shortages || [] };
     }
   }
 
@@ -796,8 +867,8 @@ async function handlePlaceOrder(
     principal && (principal.isSuperAdmin || principal.permissions.has("manage_products"))
   );
   const orderForCaller = canReadAllOrders
-    ? (sanitizeOrdersForRole([outcome.order], { includeCosts, includeLicenseKeys }) as unknown[])[0]
-    : publicOrderView(outcome.order);
+    ? (sanitizeOrdersForRole([finalOrder], { includeCosts, includeLicenseKeys }) as unknown[])[0]
+    : publicOrderView(finalOrder);
 
   return new Response(
     JSON.stringify({
@@ -807,8 +878,9 @@ async function handlePlaceOrder(
       updatedAt: now,
       order: orderForCaller,
       orders: canReadAllOrders
-        ? sanitizeOrdersForRole(outcome.orders, { includeCosts, includeLicenseKeys })
+        ? sanitizeOrdersForRole(finalOrders, { includeCosts, includeLicenseKeys })
         : [orderForCaller],
+      ...(acceptance ? { acceptance } : {}),
     }),
     { status: outcome.kind === "created" ? 201 : 200, headers }
   );
@@ -1133,6 +1205,11 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
           );
         }
         const principal = authResult.principal;
+
+        if (body && typeof body.action === "string") {
+          const actionResponse = await handleAuthenticatedAction(body, store, principal, headers, getNow());
+          if (actionResponse) return actionResponse;
+        }
 
         if (body && typeof body.key === "string" && isAllowedKey(body.key)) {
           const updatedAt = typeof body.updatedAt === "number" ? body.updatedAt : getNow();
