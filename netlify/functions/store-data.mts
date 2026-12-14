@@ -8,6 +8,7 @@ import {
   extractClientIp,
   getSessionSecret,
   issueSessionToken,
+  RATE_LIMIT_STORE_NAME,
   readServerEmployees,
   reconcileEmployeesWrite,
   recordAuthFailure,
@@ -20,6 +21,11 @@ import {
   type BlobStoreLike,
   type ServerEmployeeRecord,
 } from "../lib/security.mts";
+import {
+  resolveStoreEnvironment,
+  scopedStoreName,
+  type StoreEnvironment,
+} from "../lib/environment.mts";
 
 const STORE_NAME = "top-laptop-store";
 const ALLOWED_KEYS = [
@@ -554,9 +560,24 @@ export interface StoreDataHandlerDeps {
   now?: () => number;
 }
 
+function resolveScopedRateLimitStore(
+  deps: StoreDataHandlerDeps | undefined,
+  env: StoreEnvironment
+): BlobStoreLike | null {
+  if (deps?.rateLimitStore !== undefined) return deps.rateLimitStore;
+  try {
+    return getStore({ name: scopedStoreName(RATE_LIMIT_STORE_NAME, env), consistency: "strong" });
+  } catch {
+    return null;
+  }
+}
+
 export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
   return async (req: Request, context?: Context): Promise<Response> => {
-    const cors = evaluateCors(req, "GET, POST, PUT, OPTIONS");
+    // Stage 0 isolation: only the production deploy context may touch the
+    // production stores; every other context uses "-preview" stores (fail closed).
+    const env: StoreEnvironment = resolveStoreEnvironment(context);
+    const cors = evaluateCors(req, "GET, POST, PUT, OPTIONS", env);
     if (!cors.allowed) {
       return new Response(JSON.stringify({ ok: false, error: "Forbidden origin" }), {
         status: 403,
@@ -578,7 +599,8 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
 
     try {
       const store: BlobStoreLike =
-        deps?.store ?? getStore({ name: STORE_NAME, consistency: "strong" });
+        deps?.store ?? getStore({ name: scopedStoreName(STORE_NAME, env), consistency: "strong" });
+      const rateLimitStore = resolveScopedRateLimitStore(deps, env);
 
       if (req.method === "GET") {
         const reqUrl = new URL(req.url);
@@ -614,7 +636,7 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
           });
         }
 
-        const authResult = await authenticateRequest(req, store, { now: getNow() });
+        const authResult = await authenticateRequest(req, store, { now: getNow(), env });
         const authorized = authResult.authenticated;
         const principal = authResult.authenticated ? authResult.principal : null;
 
@@ -708,7 +730,7 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
           const now = getNow();
           const rlCheck = await checkAuthRateLimit(clientIp, {
             now,
-            rateLimitStore: deps?.rateLimitStore,
+            rateLimitStore,
           });
           if (!rlCheck.allowed) {
             return new Response(
@@ -733,7 +755,7 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
           if (!submittedPasscode) {
             const fail = await recordAuthFailure(clientIp, {
               now,
-              rateLimitStore: deps?.rateLimitStore,
+              rateLimitStore,
             });
             if (fail.locked && fail.retryAfterSeconds) {
               return new Response(
@@ -780,7 +802,7 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
           if (!matchedEmp) {
             const fail = await recordAuthFailure(clientIp, {
               now,
-              rateLimitStore: deps?.rateLimitStore,
+              rateLimitStore,
             });
             if (fail.locked && fail.retryAfterSeconds) {
               return new Response(
@@ -802,8 +824,8 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
             );
           }
 
-          await clearAuthRateLimit(clientIp, { rateLimitStore: deps?.rateLimitStore });
-          const { token, expiresAt } = issueSessionToken(matchedEmp, { now, isBootstrap });
+          await clearAuthRateLimit(clientIp, { rateLimitStore });
+          const { token, expiresAt } = issueSessionToken(matchedEmp, { now, isBootstrap, env });
           const sanitizedSelf = sanitizeEmployeeForClient(matchedEmp);
           const principal: AuthenticatedPrincipal = {
             employee: matchedEmp,
@@ -883,7 +905,7 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
             }
           }
 
-          const authResult = await authenticateRequest(req, store, { now: updatedAt });
+          const authResult = await authenticateRequest(req, store, { now: updatedAt, env });
           const canReadAllOrders =
             authResult.authenticated &&
             (authResult.principal.isSuperAdmin ||
@@ -912,7 +934,7 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
         }
 
         // Every other write requires a valid, unexpired Bearer session token
-        const authResult = await authenticateRequest(req, store, { now: getNow() });
+        const authResult = await authenticateRequest(req, store, { now: getNow(), env });
         if (!authResult.authenticated) {
           return new Response(
             JSON.stringify({

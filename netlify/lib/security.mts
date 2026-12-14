@@ -7,6 +7,11 @@ import {
 } from "node:crypto";
 import { getStore } from "@netlify/blobs";
 import type { Context } from "@netlify/functions";
+import {
+  isVercelPreviewOrigin,
+  STORE_ENV_HEADER,
+  type StoreEnvironment,
+} from "./environment.mts";
 
 // ============================================================================
 // CONSTANTS & ENVIRONMENT HELPERS
@@ -119,19 +124,38 @@ function isLocalRuntime(req: Request): boolean {
   }
 }
 
-export function getAllowedOriginsForRequest(req: Request): Set<string> {
+export function getAllowedOriginsForRequest(
+  req: Request,
+  env: StoreEnvironment = "production"
+): Set<string> {
   const allowed = new Set<string>(PRODUCTION_ALLOWED_ORIGINS);
   if (isLocalRuntime(req)) {
     for (const localOrigin of LOCAL_DEV_ALLOWED_ORIGINS) {
       allowed.add(localOrigin);
     }
   }
+  if (env === "preview") {
+    // A preview backend only holds isolated test data. It accepts its own deploy
+    // origin (Netlify deploy preview / branch deploy frontend, same-origin POSTs).
+    try {
+      allowed.add(new URL(req.url).origin);
+    } catch {
+      // ignore malformed request URL
+    }
+  }
   return allowed;
+}
+
+function isOriginAllowed(origin: string, req: Request, env: StoreEnvironment): boolean {
+  if (getAllowedOriginsForRequest(req, env).has(origin)) return true;
+  // Vercel preview frontends may only ever talk to a PREVIEW backend.
+  return env === "preview" && isVercelPreviewOrigin(origin);
 }
 
 export function evaluateCors(
   req: Request,
-  methods = "GET, POST, PUT, DELETE, OPTIONS"
+  methods = "GET, POST, PUT, DELETE, OPTIONS",
+  env: StoreEnvironment = "production"
 ): { allowed: boolean; headers: Record<string, string> } {
   const rawOrigin = req.headers.get("origin");
   const baseHeaders: Record<string, string> = {
@@ -139,8 +163,9 @@ export function evaluateCors(
     "Access-Control-Allow-Methods": methods,
     "Access-Control-Allow-Headers":
       "Content-Type, Accept, Cache-Control, Pragma, Authorization, X-Store-Session",
-    "Access-Control-Expose-Headers": "Retry-After",
+    "Access-Control-Expose-Headers": `Retry-After, ${STORE_ENV_HEADER}`,
     "Access-Control-Max-Age": "86400",
+    [STORE_ENV_HEADER]: env,
   };
 
   if (!rawOrigin) {
@@ -149,9 +174,8 @@ export function evaluateCors(
   }
 
   const normalizedOrigin = rawOrigin.trim().replace(/\/+$/, "");
-  const allowedSet = getAllowedOriginsForRequest(req);
-  if (!allowedSet.has(normalizedOrigin)) {
-    return { allowed: false, headers: { Vary: "Origin" } };
+  if (!isOriginAllowed(normalizedOrigin, req, env)) {
+    return { allowed: false, headers: { Vary: "Origin", [STORE_ENV_HEADER]: env } };
   }
 
   return {
@@ -273,11 +297,19 @@ interface SessionTokenClaims {
   iat: number;
   exp: number;
   jti: string;
+  /** Present only on tokens minted by a non-production (preview) backend. */
+  env?: "preview";
 }
 
 export function issueSessionToken(
   emp: ServerEmployeeRecord,
-  options?: { now?: number; ttlMs?: number; secret?: string; isBootstrap?: boolean }
+  options?: {
+    now?: number;
+    ttlMs?: number;
+    secret?: string;
+    isBootstrap?: boolean;
+    env?: StoreEnvironment;
+  }
 ): { token: string; expiresAt: number } {
   const secret = options?.secret ?? getSessionSecret();
   if (!secret) {
@@ -303,6 +335,12 @@ export function issueSessionToken(
     exp: expiresAt,
     jti: randomBytes(16).toString("hex"),
   };
+  // Tokens minted by a non-production backend are tagged so they can never be
+  // replayed against production (and vice versa). Production tokens keep the
+  // exact existing claim set, so live sessions are unaffected.
+  if (options?.env === "preview") {
+    claims.env = "preview";
+  }
 
   const payloadB64 = Buffer.from(JSON.stringify(claims), "utf8").toString("base64url");
   const sigB64 = createHmac("sha256", secret).update(payloadB64, "utf8").digest("base64url");
@@ -314,7 +352,7 @@ export function issueSessionToken(
 
 export function verifySessionTokenFormat(
   token: string,
-  options?: { now?: number; secret?: string }
+  options?: { now?: number; secret?: string; env?: StoreEnvironment }
 ):
   | { ok: true; claims: SessionTokenClaims }
   | { ok: false; code: "MISSING_SECRET" | "INVALID_TOKEN" | "SESSION_EXPIRED" } {
@@ -361,6 +399,13 @@ export function verifySessionTokenFormat(
     typeof claims.cfp !== "string" ||
     typeof claims.exp !== "number"
   ) {
+    return { ok: false, code: "INVALID_TOKEN" };
+  }
+
+  // Environment binding: production accepts only untagged tokens; a preview
+  // backend accepts only tokens it tagged as "preview".
+  const expectedEnv: StoreEnvironment = options?.env ?? "production";
+  if (expectedEnv === "production" ? claims.env !== undefined : claims.env !== "preview") {
     return { ok: false, code: "INVALID_TOKEN" };
   }
 
@@ -495,7 +540,7 @@ export async function readServerEmployees(store: BlobStoreLike): Promise<ServerE
 export async function authenticateRequest(
   req: Request,
   store: BlobStoreLike,
-  options?: { now?: number; secret?: string }
+  options?: { now?: number; secret?: string; env?: StoreEnvironment }
 ): Promise<
   | { authenticated: true; principal: AuthenticatedPrincipal }
   | { authenticated: false; reason: "NO_TOKEN" | "INVALID_TOKEN" | "SESSION_EXPIRED" | "MISSING_SECRET" }
@@ -506,7 +551,7 @@ export async function authenticateRequest(
   }
 
   const secret = options?.secret ?? getSessionSecret();
-  const verified = verifySessionTokenFormat(token, { now: options?.now, secret });
+  const verified = verifySessionTokenFormat(token, { now: options?.now, secret, env: options?.env });
   if (!verified.ok) {
     return { authenticated: false, reason: verified.code };
   }
