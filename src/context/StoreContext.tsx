@@ -182,9 +182,9 @@ interface StoreContextType {
   toggleWilayaActive: (wilayaCode: number) => void;
   
   // Employee Management
-  addEmployee: (employee: Omit<Employee, 'id' | 'createdAt'>) => void;
-  updateEmployee: (id: string, updated: Partial<Employee>) => void;
-  deleteEmployee: (id: string) => void;
+  addEmployee: (employee: Omit<Employee, 'id' | 'createdAt'>) => Promise<{ ok: boolean; error?: string }>;
+  updateEmployee: (id: string, updated: Partial<Employee>) => Promise<{ ok: boolean; error?: string }>;
+  deleteEmployee: (id: string) => Promise<{ ok: boolean; error?: string }>;
   
   // Activity Logging & Backups
   logActivity: (action: ActivityAction, details: string, targetRecord?: string) => void;
@@ -1009,45 +1009,59 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   // Employee Management (passcode is transmitted write-only to server for PBKDF2 hashing; never stored client-side)
-  const addEmployee = (empData: Omit<Employee, 'id' | 'createdAt'>) => {
-    const newEmpWithSecret: Employee = {
-      ...empData,
-      id: 'emp-' + Date.now().toString(36),
-      createdAt: new Date().toISOString()
-    };
-    const sanitizedNewEmp = stripEmployeeSecrets(newEmpWithSecret);
-    setEmployees(prev => {
-      const cleanPrev = stripEmployeesListSecrets(prev);
-      persistStoreKey('employees', [...cleanPrev, newEmpWithSecret], true);
-      return [...cleanPrev, sanitizedNewEmp];
-    });
-    logActivity('EMPLOYEE_UPDATE', `Création du compte employé ${sanitizedNewEmp.name} (${sanitizedNewEmp.role})`, sanitizedNewEmp.id);
+  type EmployeeOpResult = { ok: boolean; error?: string };
+  const applyEmployeeResponse = (data: any) => {
+    if (Array.isArray(data?.employees)) setEmployees(stripEmployeesListSecrets(data.employees));
   };
 
-  const updateEmployee = (id: string, updated: Partial<Employee>) => {
-    setEmployees(prev => {
-      const payloadForServer = prev.map(e => {
-        const cleanExisting = stripEmployeeSecrets(e);
-        if (e.id !== id) return cleanExisting;
-        const merged = { ...cleanExisting, ...updated };
-        if (!updated.passcode || !updated.passcode.trim()) {
-          delete merged.passcode;
-        }
-        return merged;
-      });
-      persistStoreKey('employees', payloadForServer, true);
-      return stripEmployeesListSecrets(payloadForServer);
+  // Each employee change is a single-record server action (conditional write), so a
+  // stale staff list can never undo someone else's change. Only a Super Admin can
+  // create, edit or delete; manage_employees may only (de)activate non-admin accounts.
+  const addEmployee = async (empData: Omit<Employee, 'id' | 'createdAt'>): Promise<EmployeeOpResult> => {
+    const { status, data } = await callStoreAction({
+      action: 'employeeCreate',
+      employee: {
+        name: empData.name,
+        email: empData.email,
+        role: empData.role,
+        customPermissions: empData.customPermissions || [],
+        passcode: empData.passcode
+      }
     });
+    if (status !== 200 || !data?.ok) return { ok: false, error: data?.error || 'Création refusée' };
+    applyEmployeeResponse(data);
+    logActivity('EMPLOYEE_UPDATE', `Création du compte employé ${empData.name} (${empData.role})`, data.employeeId);
+    return { ok: true };
+  };
+
+  const updateEmployee = async (id: string, updated: Partial<Employee>): Promise<EmployeeOpResult> => {
+    const keys = Object.keys(updated).filter(k => (updated as any)[k] !== undefined);
+    const onlyActive = keys.length === 1 && keys[0] === 'isActive';
+    const { status, data } = onlyActive
+      ? await callStoreAction({ action: 'employeeSetActive', id, isActive: updated.isActive === true })
+      : await callStoreAction({
+          action: 'employeeUpdate',
+          id,
+          changes: {
+            ...(updated.name !== undefined ? { name: updated.name } : {}),
+            ...(updated.email !== undefined ? { email: updated.email } : {}),
+            ...(updated.role !== undefined ? { role: updated.role } : {}),
+            ...(updated.customPermissions !== undefined ? { customPermissions: updated.customPermissions } : {}),
+            ...(updated.passcode && updated.passcode.trim() ? { passcode: updated.passcode } : {})
+          }
+        });
+    if (status !== 200 || !data?.ok) return { ok: false, error: data?.error || 'Modification refusée' };
+    applyEmployeeResponse(data);
     logActivity('EMPLOYEE_UPDATE', `Modification du compte employé ${id}`, id);
+    return { ok: true };
   };
 
-  const deleteEmployee = (id: string) => {
-    setEmployees(prev => {
-      const next = stripEmployeesListSecrets(prev.filter(e => e.id !== id));
-      persistStoreKey('employees', next, true);
-      return next;
-    });
+  const deleteEmployee = async (id: string): Promise<EmployeeOpResult> => {
+    const { status, data } = await callStoreAction({ action: 'employeeDelete', id });
+    if (status !== 200 || !data?.ok) return { ok: false, error: data?.error || 'Suppression refusée' };
+    applyEmployeeResponse(data);
     logActivity('EMPLOYEE_UPDATE', `Suppression du compte employé ${id}`, id);
+    return { ok: true };
   };
 
   // Backup & Recovery System (never exports employee passcodes or hashes)
