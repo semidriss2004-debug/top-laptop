@@ -12,6 +12,7 @@ import { EmployeesManagerView } from './EmployeesManagerView';
 import { InventoryBarcodeView } from './InventoryBarcodeView';
 import { BackupRecoveryView } from './BackupRecoveryView';
 import { StoreSettingsView } from './StoreSettingsView';
+import { FinanceView } from './FinanceView';
 import { ProductFormModal } from './ProductFormModal';
 import { 
   LayoutDashboard, 
@@ -68,6 +69,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
     | 'customers'
     | 'documents'
     | 'analytics'
+    | 'finance'
     | 'inventory'
     | 'delivery'
     | 'themes'
@@ -83,10 +85,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
     hasPermission('issue_facture') ||
     hasPermission('issue_receipt');
 
+  const canAccessFinance =
+    currentEmployee?.role === 'SUPER_ADMIN' ||
+    currentEmployee?.role === 'ACCOUNTANT' ||
+    hasPermission('view_finance');
+
   const [activeTab, setActiveTab] = useState<AdminTabId>(() => {
     if (currentEmployee?.role === 'SUPER_ADMIN' || hasPermission('manage_products')) return 'products';
     if (hasPermission('manage_orders')) return 'orders';
     if (canAccessDocuments) return 'documents';
+    if (currentEmployee?.role === 'ACCOUNTANT') return 'finance';
     if (hasPermission('view_analytics')) return 'analytics';
     if (hasPermission('manage_delivery')) return 'delivery';
     return 'products';
@@ -276,6 +284,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
       perm: 'view_analytics' as const
     },
     {
+      id: 'finance' as const,
+      label: language === 'ar' ? 'المالية والتقارير' : 'Finance & Rapports',
+      icon: Wallet,
+      perm: 'view_finance' as const
+    },
+    {
       id: 'inventory' as const,
       label: language === 'ar' ? 'المخزون والباركود' : 'Stocks & Codes-barres',
       icon: Boxes,
@@ -320,6 +334,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
         const isAccessible =
           tab.id === 'documents'
             ? canAccessDocuments
+            : tab.id === 'finance'
+            ? canAccessFinance
             : hasPermission(tab.perm) || currentEmployee?.role === 'SUPER_ADMIN';
         const isActive = activeTab === tab.id;
         const isDocuments = tab.id === 'documents';
@@ -534,6 +550,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
         {/* Main Content Area */}
         <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto p-4 sm:p-6">
         {activeTab === 'analytics' && <AnalyticsView />}
+        {activeTab === 'finance' && canAccessFinance && <FinanceView />}
 
         {activeTab === 'products' && (
           <div className="space-y-4">

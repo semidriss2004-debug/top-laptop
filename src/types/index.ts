@@ -352,7 +352,10 @@ export type EmployeePermission =
   | 'issue_receipt'
   | 'cancel_documents'
   | 'manage_document_settings'
-  | 'manage_customers';
+  | 'manage_customers'
+  | 'view_finance'
+  | 'record_expenses'
+  | 'record_salaries';
 
 export interface Employee {
   id: string;
