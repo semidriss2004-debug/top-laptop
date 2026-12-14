@@ -640,6 +640,55 @@ export function reconcileEmployeesWrite(
   const existingById = new Map(existingEmployees.map((e) => [e.id, e]));
   const incomingIds = new Set<string>();
 
+  // Stage 5: only a Super Admin may create, delete or edit employees (including
+  // roles, permissions and passcodes). Anyone else holding manage_employees may
+  // only switch isActive on accounts that are neither Super Admin nor their own.
+  if (!principal.isSuperAdmin) {
+    const incomingList = incomingRaw as Record<string, unknown>[];
+    const seen = new Set<string>();
+    for (const item of incomingList) {
+      const id = item && typeof item.id === "string" ? item.id.trim() : "";
+      if (id === BOOTSTRAP_EMPLOYEE_ID && !existingById.has(id)) continue;
+      const prev = existingById.get(id);
+      if (!prev) {
+        return { ok: false, status: 403, error: "Forbidden: only a Super Admin can create employees" };
+      }
+      seen.add(id);
+      const samePerms =
+        JSON.stringify([...(prev.customPermissions || [])].sort()) ===
+        JSON.stringify(
+          [...(Array.isArray(item.customPermissions) ? (item.customPermissions as unknown[]) : prev.customPermissions || [])]
+            .map(String)
+            .sort()
+        );
+      const passcodeSupplied = typeof item.passcode === "string" && item.passcode.trim().length > 0;
+      const changedIdentity =
+        (typeof item.name === "string" && item.name.trim() !== prev.name) ||
+        (typeof item.email === "string" && item.email.trim() !== prev.email) ||
+        (typeof item.role === "string" && item.role.trim() !== prev.role) ||
+        !samePerms ||
+        passcodeSupplied;
+      if (changedIdentity) {
+        return {
+          ok: false,
+          status: 403,
+          error: "Forbidden: only a Super Admin can change names, roles, permissions or passcodes",
+        };
+      }
+      const activeChanged = (item.isActive !== false) !== (prev.isActive !== false);
+      if (activeChanged && (prev.role === "SUPER_ADMIN" || prev.id === principal.employee.id)) {
+        return {
+          ok: false,
+          status: 403,
+          error: "Forbidden: you can only (de)activate accounts that are not Super Admin and not your own",
+        };
+      }
+    }
+    if (existingEmployees.some((e) => !seen.has(e.id))) {
+      return { ok: false, status: 403, error: "Forbidden: only a Super Admin can delete employees" };
+    }
+  }
+
   // Non-SUPER_ADMIN cannot delete or deactivate any existing SUPER_ADMIN
   if (!principal.isSuperAdmin) {
     for (const prev of existingEmployees) {

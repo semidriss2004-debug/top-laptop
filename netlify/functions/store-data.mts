@@ -28,6 +28,7 @@ import {
 } from "../lib/environment.mts";
 import { normalizeProductList } from "../lib/products.mts";
 import { adjustStock, transitionOrderStatus, type TransitionActor } from "../lib/stockOps.mts";
+import { handleEmployeeAction } from "../lib/employees.mts";
 import { casUpdate, CasConflictError, envelopeValue, type CasCapableStore } from "../lib/cas.mts";
 import {
   buildServerOrder,
@@ -695,6 +696,11 @@ async function handleAuthenticatedAction(
   const cas = store as unknown as CasCapableStore;
   const includeCosts = principal.isSuperAdmin || principal.permissions.has("view_costs_profits");
   const includeLicenseKeys = principal.isSuperAdmin || principal.permissions.has("manage_products");
+
+  const employeeResult = await handleEmployeeAction(cas, principal, body, now);
+  if (employeeResult) {
+    return employeeResult.ok ? json(200, employeeResult) : json(employeeResult.status, employeeResult);
+  }
 
   if (body.action === "orderStatus") {
     const r = await transitionOrderStatus(cas, {

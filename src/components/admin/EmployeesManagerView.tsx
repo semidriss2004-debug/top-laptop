@@ -83,29 +83,40 @@ export const EmployeesManagerView: React.FC = () => {
     );
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const isSuperAdmin = currentEmployee?.role === 'SUPER_ADMIN';
+  const [actionError, setActionError] = useState('');
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedPasscode = passcode.trim();
-    if (editingEmployee) {
-      updateEmployee(editingEmployee.id, {
-        name: name.trim(),
-        email: email.trim(),
-        ...(trimmedPasscode ? { passcode: trimmedPasscode } : {}),
-        role,
-        customPermissions: permissions
-      });
-    } else {
-      addEmployee({
-        name: name.trim(),
-        email: email.trim(),
-        passcode: trimmedPasscode,
-        role,
-        isActive: true,
-        customPermissions: permissions
-      });
+    const res = editingEmployee
+      ? await updateEmployee(editingEmployee.id, {
+          name: name.trim(),
+          email: email.trim(),
+          ...(trimmedPasscode ? { passcode: trimmedPasscode } : {}),
+          role,
+          customPermissions: permissions
+        })
+      : await addEmployee({
+          name: name.trim(),
+          email: email.trim(),
+          passcode: trimmedPasscode,
+          role,
+          isActive: true,
+          customPermissions: permissions
+        });
+    if (!res.ok) {
+      setActionError(res.error || 'Erreur');
+      return;
     }
+    setActionError('');
     setPasscode('');
     setIsModalOpen(false);
+  };
+
+  const runEmployeeAction = async (op: Promise<{ ok: boolean; error?: string }>) => {
+    const res = await op;
+    setActionError(res.ok ? '' : res.error || 'Erreur');
   };
 
   return (
@@ -138,7 +149,7 @@ export const EmployeesManagerView: React.FC = () => {
           </button>
         </div>
 
-        {activeSubTab === 'employees' && (
+        {activeSubTab === 'employees' && isSuperAdmin && (
           <button
             onClick={handleOpenAdd}
             className="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-[0_0_15px_rgba(0,140,255,0.4)] cursor-pointer"
@@ -148,6 +159,10 @@ export const EmployeesManagerView: React.FC = () => {
           </button>
         )}
       </div>
+
+      {actionError && !isModalOpen && (
+        <div className="p-3 rounded-xl bg-rose-950/50 border border-rose-500/40 text-rose-300 text-xs">{actionError}</div>
+      )}
 
       {/* EMPLOYEES LIST VIEW */}
       {activeSubTab === 'employees' && (
@@ -208,19 +223,20 @@ export const EmployeesManagerView: React.FC = () => {
                 </div>
 
                 <div className="pt-3 mt-3 border-t border-blue-900/30 flex items-center justify-between">
-                  {emp.role === 'SUPER_ADMIN' && currentEmployee?.role !== 'SUPER_ADMIN' ? (
+                  {(emp.role === 'SUPER_ADMIN' && !isSuperAdmin) || (isMe && !isSuperAdmin) ? (
                     <span className="text-[11px] text-slate-500 font-mono">Compte protégé</span>
                   ) : (
                     <>
                       <button
-                        onClick={() => updateEmployee(emp.id, { isActive: !emp.isActive })}
-                        disabled={emp.role === 'SUPER_ADMIN' && emp.isActive}
+                        onClick={() => runEmployeeAction(updateEmployee(emp.id, { isActive: !emp.isActive }))}
+                        disabled={(emp.role === 'SUPER_ADMIN' && emp.isActive) || isMe}
                         className="text-xs text-slate-400 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         {emp.isActive ? 'Suspendre l\'accès' : 'Réactiver l\'accès'}
                       </button>
 
                       <div className="flex items-center gap-1.5">
+                        {isSuperAdmin && (
                         <button
                           onClick={() => handleOpenEdit(emp)}
                           className="p-1.5 rounded-lg bg-blue-950/60 text-slate-300 hover:text-white"
@@ -228,11 +244,12 @@ export const EmployeesManagerView: React.FC = () => {
                         >
                           <Edit className="w-3.5 h-3.5" />
                         </button>
-                        {emp.role !== 'SUPER_ADMIN' && (
+                        )}
+                        {isSuperAdmin && emp.role !== 'SUPER_ADMIN' && (
                           <button
                             onClick={() => {
                               if (window.confirm(`Supprimer l'employé ${emp.name} ?`)) {
-                                deleteEmployee(emp.id);
+                                runEmployeeAction(deleteEmployee(emp.id));
                               }
                             }}
                             className="p-1.5 rounded-lg bg-rose-950/40 text-rose-300 hover:text-white"
@@ -303,6 +320,7 @@ export const EmployeesManagerView: React.FC = () => {
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+              {actionError && <div className="p-3 rounded-xl bg-rose-950/50 border border-rose-500/40 text-rose-300 text-xs">{actionError}</div>}
               <div>
                 <label className="text-slate-300 font-bold block mb-1">Nom et Prénom *</label>
                 <input
