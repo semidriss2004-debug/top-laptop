@@ -31,6 +31,7 @@ const LOCAL_DEV_ALLOWED_ORIGINS = [
   "http://127.0.0.1:5173",
 ] as const;
 
+export const BOOTSTRAP_EMPLOYEE_ID = "emp-bootstrap-admin";
 export const RATE_LIMIT_STORE_NAME = "top-laptop-auth-ratelimit";
 export const DEFAULT_SESSION_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 export const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
@@ -675,6 +676,13 @@ export function reconcileEmployeesWrite(
     incomingIds.add(id);
 
     const prev = existingById.get(id);
+
+    // The temporary "Bootstrap Super Admin" (empty store only) is a session-only
+    // identity, never a stored employee. Clients send it back inside the full
+    // employees list; drop it instead of rejecting the write for lacking a passcode.
+    if (id === BOOTSTRAP_EMPLOYEE_ID && !prev) {
+      continue;
+    }
     const suppliedPasscode = typeof item.passcode === "string" ? item.passcode.trim() : "";
 
     // Privilege escalation & SUPER_ADMIN protection checks for non-SUPER_ADMIN callers
@@ -762,7 +770,9 @@ export function reconcileEmployeesWrite(
     return {
       ok: false,
       status: 400,
-      error: "At least one active SUPER_ADMIN account must remain enabled",
+      error: principal.isBootstrap
+        ? "The first employee account must be an active SUPER_ADMIN"
+        : "At least one active SUPER_ADMIN account must remain enabled",
     };
   }
 
