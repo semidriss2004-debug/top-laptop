@@ -29,6 +29,12 @@ import {
 import { normalizeProductList } from "../lib/products.mts";
 import { adjustStock, transitionOrderStatus, type TransitionActor } from "../lib/stockOps.mts";
 import { handleEmployeeAction } from "../lib/employees.mts";
+import {
+  deleteOrderToBin,
+  listRecycleBin,
+  permanentlyDeleteFromBin,
+  restoreOrderFromBin,
+} from "../lib/recycleBin.mts";
 import { casUpdate, CasConflictError, envelopeValue, type CasCapableStore } from "../lib/cas.mts";
 import {
   buildServerOrder,
@@ -700,6 +706,35 @@ async function handleAuthenticatedAction(
   const employeeResult = await handleEmployeeAction(cas, principal, body, now);
   if (employeeResult) {
     return employeeResult.ok ? json(200, employeeResult) : json(employeeResult.status, employeeResult);
+  }
+
+  if (
+    body.action === "orderDelete" ||
+    body.action === "recycleBinList" ||
+    body.action === "recycleBinRestore" ||
+    body.action === "recycleBinPurge"
+  ) {
+    // Deleting orders and everything about the Recycle Bin is Super Admin only,
+    // whatever other order permissions an employee holds.
+    if (!principal.isSuperAdmin) {
+      return json(403, { ok: false, error: "Forbidden: only a Super Admin can delete orders or manage the Recycle Bin" });
+    }
+    const orderId = typeof body.orderId === "string" ? body.orderId : "";
+    const r =
+      body.action === "orderDelete"
+        ? await deleteOrderToBin(cas, { orderId, actor: principal.sanitizedEmployee.name, now })
+        : body.action === "recycleBinRestore"
+        ? await restoreOrderFromBin(cas, { orderId, now })
+        : body.action === "recycleBinPurge"
+        ? await permanentlyDeleteFromBin(cas, { orderId, now })
+        : await listRecycleBin(cas, now);
+    if (!r.ok) return json(r.status, r);
+    return json(200, {
+      ok: true,
+      entries: r.entries,
+      ...(r.orders ? { orders: sanitizeOrdersForRole(r.orders, { includeCosts, includeLicenseKeys }) } : {}),
+      ...(typeof r.purged === "number" ? { purged: r.purged } : {}),
+    });
   }
 
   if (body.action === "orderStatus") {

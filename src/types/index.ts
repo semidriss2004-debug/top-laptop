@@ -292,6 +292,13 @@ export interface Order {
   updatedAt?: string;
 }
 
+export interface RecycleBinEntry {
+  order: Order;
+  deletedAt: string;
+  deletedBy: string;
+  purgeAfter: string; // permanently deleted automatically after this date (20 days)
+}
+
 // ==========================================
 // INVENTORY MANAGEMENT & MOVEMENTS
 // ==========================================
@@ -367,6 +374,8 @@ export type ActivityAction =
   | 'PRICE_CHANGE' 
   | 'STOCK_CHANGE' 
   | 'ORDER_STATUS_UPDATE' 
+  | 'ORDER_DELETE'
+  | 'ORDER_RESTORE'
   | 'DELIVERY_COMPANY_UPDATE' 
   | 'EMPLOYEE_UPDATE' 
   | 'THEME_CHANGE' 
