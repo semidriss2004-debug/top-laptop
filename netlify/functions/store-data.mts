@@ -26,6 +26,18 @@ import {
   scopedStoreName,
   type StoreEnvironment,
 } from "../lib/environment.mts";
+import { casUpdate, CasConflictError, envelopeValue, type CasCapableStore } from "../lib/cas.mts";
+import {
+  buildServerOrder,
+  normalizeIdempotencyKey,
+  publicOrderView,
+  type DeliveryCompanyRecord,
+  type ProductRecord,
+  type WilayaRecord,
+} from "../lib/orders.mts";
+import { INITIAL_PRODUCTS } from "../../src/data/initialProducts.ts";
+import { INITIAL_DELIVERY_COMPANIES } from "../../src/data/initialDeliveryCompanies.ts";
+import { INITIAL_69_WILAYAS } from "../../src/data/wilayas69.ts";
 
 const STORE_NAME = "top-laptop-store";
 const ALLOWED_KEYS = [
@@ -158,7 +170,8 @@ function validateCommercialDocumentsServer(
 function mergeOrdersLists(
   existingRaw: unknown,
   incomingRaw: unknown,
-  preserveFinancials = false
+  preserveFinancials = false,
+  allowNewOrders = true
 ): OrderLike[] {
   const existing = Array.isArray(existingRaw) ? (existingRaw as OrderLike[]) : [];
   const incoming = Array.isArray(incomingRaw) ? (incomingRaw as OrderLike[]) : [];
@@ -175,7 +188,8 @@ function mergeOrdersLists(
     if (ord && typeof ord === "object" && typeof ord.id === "string") {
       const prev = map.get(ord.id);
       if (!prev) {
-        map.set(ord.id, ord);
+        // New orders may only be created through the server-priced placeOrder action.
+        if (allowNewOrders) map.set(ord.id, ord);
       } else {
         const prevHistLen = Array.isArray(prev.statusHistory) ? prev.statusHistory.length : 0;
         const nextHistLen = Array.isArray(ord.statusHistory) ? ord.statusHistory.length : 0;
@@ -453,7 +467,10 @@ async function authorizeAndReconcileWrite(
       );
       return {
         ok: true,
-        value: mergeOrdersLists(existingOrders, incomingValue, !canViewCosts),
+        value: protectServerOrderFields(
+          existingOrders,
+          mergeOrdersLists(existingOrders, incomingValue, !canViewCosts, false)
+        ),
       };
     }
 
@@ -552,6 +569,242 @@ async function authorizeAndReconcileWrite(
       return { ok: true, value: [...newEntries, ...existingLogs].slice(0, 500) };
     }
   }
+}
+
+
+/**
+ * Fields the server owns on an existing order. A generic orders write from a
+ * staff client can never change them (they are restored from the stored copy).
+ */
+const SERVER_OWNED_ORDER_FIELDS = ["createdAt", "idempotencyKey", "stockDeduction"] as const;
+
+function protectServerOrderFields(existingRaw: unknown, merged: OrderLike[]): OrderLike[] {
+  const existing = Array.isArray(existingRaw) ? (existingRaw as OrderLike[]) : [];
+  const byId = new Map(existing.filter((o) => o && typeof o.id === "string").map((o) => [o.id, o]));
+  return merged.map((o) => {
+    const prev = byId.get(o.id);
+    if (!prev) return o;
+    const next: OrderLike = { ...o };
+    for (const f of SERVER_OWNED_ORDER_FIELDS) {
+      if (f in prev) (next as Record<string, unknown>)[f] = (prev as Record<string, unknown>)[f];
+      else delete (next as Record<string, unknown>)[f];
+    }
+    return next;
+  });
+}
+
+/** Authorizes, reconciles and writes one key with a conditional (CAS) write. */
+async function reconcileAndWriteKey(
+  store: BlobStoreLike,
+  key: AllowedKey,
+  incomingValue: unknown,
+  updatedAt: number,
+  principal: AuthenticatedPrincipal
+): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  return casUpdate<{ ok: true } | { ok: false; status: number; error: string }>(
+    store as unknown as CasCapableStore,
+    key,
+    async (current) => {
+      // Reconcile against exactly the snapshot that the conditional write checks.
+      const view: BlobStoreLike = {
+        get: async (k: string, o?: { type?: "json"; consistency?: "strong" }) =>
+          k === key ? current : store.get(k, o),
+        setJSON: async () => {
+          throw new Error("read-only view");
+        },
+      };
+      const check = await authorizeAndReconcileWrite(key, incomingValue, view, principal);
+      if (!check.ok) return { write: false, result: check };
+      return { write: true, value: { updatedAt, value: check.value }, result: { ok: true } };
+    }
+  );
+}
+
+function listValue<T>(raw: unknown): T[] | null {
+  const v = envelopeValue(raw);
+  return Array.isArray(v) ? (v as T[]) : null;
+}
+
+async function deductStockAtSubmission(
+  store: BlobStoreLike,
+  order: Record<string, unknown>,
+  performedBy: string,
+  now: number
+): Promise<void> {
+  const items = (order.items as Array<{ productId: string; quantity: number }>) || [];
+  const movements = await casUpdate<Record<string, unknown>[]>(
+    store as unknown as CasCapableStore,
+    "products",
+    (current) => {
+      const products = listValue<Record<string, unknown>>(current);
+      if (!products) return { write: false, result: [] };
+      const moves: Record<string, unknown>[] = [];
+      const next = products.map((p) => {
+        const item = items.find((it) => it.productId === p.id);
+        if (!item || typeof p.stock !== "number") return p;
+        const prevStock = p.stock as number;
+        const newStock = Math.max(0, prevStock - item.quantity);
+        moves.push({
+          id: `mov-${order.id}-${String(p.id)}`,
+          productId: p.id,
+          productName: p.name || "Produit",
+          sku: p.sku || "N/A",
+          type: "out_sale",
+          quantityChange: newStock - prevStock,
+          previousStock: prevStock,
+          newStock,
+          orderId: order.id,
+          reason: `Commande ${String(order.id)}`,
+          performedBy,
+          createdAt: new Date(now).toISOString(),
+        });
+        return {
+          ...p,
+          stock: newStock,
+          status: newStock === 0 ? "out_of_stock" : p.status === "out_of_stock" ? "available" : p.status,
+          updatedAt: new Date(now).toISOString(),
+        };
+      });
+      if (moves.length === 0) return { write: false, result: [] };
+      const env = current && typeof current === "object" ? (current as Record<string, unknown>) : {};
+      return { write: true, value: { ...env, updatedAt: now, value: next }, result: moves };
+    }
+  );
+  if (movements.length === 0) return;
+  await casUpdate<null>(store as unknown as CasCapableStore, "inventoryMovements", (current) => {
+    const list = listValue<Record<string, unknown>>(current) || [];
+    const seen = new Set(list.map((m) => String(m.id)));
+    const fresh = movements.filter((m) => !seen.has(String(m.id)));
+    if (fresh.length === 0) return { write: false, result: null };
+    return { write: true, value: { updatedAt: now, value: [...fresh, ...list].slice(0, 5000) }, result: null };
+  });
+}
+
+type PlaceOrderOutcome =
+  | { kind: "created"; order: Record<string, unknown>; orders: Record<string, unknown>[] }
+  | { kind: "duplicate"; order: Record<string, unknown>; orders: Record<string, unknown>[] }
+  | { kind: "rejected"; status: number; payload: Record<string, unknown> };
+
+async function handlePlaceOrder(
+  req: Request,
+  body: Record<string, unknown>,
+  store: BlobStoreLike,
+  headers: Record<string, string>,
+  now: number,
+  env: StoreEnvironment
+): Promise<Response> {
+  const input =
+    body.order && typeof body.order === "object" ? (body.order as Record<string, unknown>) : null;
+  if (!input) {
+    return new Response(JSON.stringify({ ok: false, code: "INVALID_ORDER", error: "Missing order" }), {
+      status: 400,
+      headers,
+    });
+  }
+  const idempotencyKey = normalizeIdempotencyKey(body.idempotencyKey);
+
+  const auth = await authenticateRequest(req, store, { now, env });
+  const principal = auth.authenticated ? auth.principal : null;
+  const createdBy = principal ? principal.sanitizedEmployee.name : "Client Web (Checkout)";
+
+  // Trusted catalogue data. A store that has never saved a key falls back to the
+  // same built-in defaults the storefront shows (only ever true on empty previews).
+  const [productsRaw, companiesRaw, wilayasRaw] = await Promise.all([
+    store.get("products", { type: "json", consistency: "strong" }),
+    store.get("deliveryCompanies", { type: "json", consistency: "strong" }),
+    store.get("wilayas", { type: "json", consistency: "strong" }),
+  ]);
+  const products =
+    listValue<ProductRecord>(productsRaw) ?? (INITIAL_PRODUCTS as unknown as ProductRecord[]);
+  const companies =
+    listValue<DeliveryCompanyRecord>(companiesRaw) ??
+    (INITIAL_DELIVERY_COMPANIES as unknown as DeliveryCompanyRecord[]);
+  const wilayas = listValue<WilayaRecord>(wilayasRaw) ?? (INITIAL_69_WILAYAS as unknown as WilayaRecord[]);
+
+  const outcome = await casUpdate<PlaceOrderOutcome>(
+    store as unknown as CasCapableStore,
+    "orders",
+    (current) => {
+      const list = listValue<Record<string, unknown>>(current) || [];
+      if (idempotencyKey) {
+        const dup = list.find((o) => o && o.idempotencyKey === idempotencyKey);
+        if (dup) return { write: false, result: { kind: "duplicate", order: dup, orders: list } };
+      }
+      const built = buildServerOrder({
+        input,
+        products,
+        companies,
+        wilayas,
+        existingIds: new Set(list.map((o) => String(o?.id || "").toUpperCase())),
+        now,
+        createdBy,
+        idempotencyKey: idempotencyKey || undefined,
+      });
+      if (!built.ok) {
+        return {
+          write: false,
+          result: {
+            kind: "rejected",
+            status: built.status,
+            payload: {
+              ok: false,
+              code: built.code,
+              error: built.error,
+              ...(built.priceChanges ? { priceChanges: built.priceChanges } : {}),
+              ...(built.quote ? { quote: built.quote } : {}),
+            },
+          },
+        };
+      }
+      // Insert only: the new order is prepended; existing orders are untouched.
+      const next = [built.order, ...list];
+      return {
+        write: true,
+        value: { updatedAt: now, value: next },
+        result: { kind: "created", order: built.order, orders: next },
+      };
+    }
+  );
+
+  if (outcome.kind === "rejected") {
+    return new Response(JSON.stringify(outcome.payload), { status: outcome.status, headers });
+  }
+
+  if (outcome.kind === "created") {
+    try {
+      await deductStockAtSubmission(store, outcome.order, createdBy, now);
+    } catch (error) {
+      // The order is safely stored; stock can be corrected by staff. Never fail the order.
+      console.error("Stock deduction after order creation failed:", error);
+    }
+  }
+
+  const canReadAllOrders = Boolean(
+    principal && (principal.isSuperAdmin || principal.permissions.has("manage_orders"))
+  );
+  const includeCosts = Boolean(
+    principal && (principal.isSuperAdmin || principal.permissions.has("view_costs_profits"))
+  );
+  const includeLicenseKeys = Boolean(
+    principal && (principal.isSuperAdmin || principal.permissions.has("manage_products"))
+  );
+  const orderForCaller = canReadAllOrders
+    ? (sanitizeOrdersForRole([outcome.order], { includeCosts, includeLicenseKeys }) as unknown[])[0]
+    : publicOrderView(outcome.order);
+
+  return new Response(
+    JSON.stringify({
+      ok: true,
+      key: "orders",
+      duplicate: outcome.kind === "duplicate",
+      updatedAt: now,
+      order: orderForCaller,
+      orders: canReadAllOrders
+        ? sanitizeOrdersForRole(outcome.orders, { includeCosts, includeLicenseKeys })
+        : [orderForCaller],
+    }),
+    { status: outcome.kind === "created" ? 201 : 200, headers }
+  );
 }
 
 export interface StoreDataHandlerDeps {
@@ -850,87 +1103,11 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
           );
         }
 
-        // Public customer checkout atomic order append operation
-        if (
-          body &&
-          body.action === "appendOrder" &&
-          body.order &&
-          typeof (body.order as Record<string, unknown>).id === "string"
-        ) {
-          const orderObj = body.order as Record<string, unknown>;
-          const updatedAt = getNow();
-          const existingOrders = unwrapBlobEnvelope(
-            await store.get("orders", { type: "json", consistency: "strong" })
-          );
-          const alreadyExisted =
-            Array.isArray(existingOrders) &&
-            existingOrders.some((o: { id?: string }) => o && o.id === orderObj.id);
-
-          const mergedOrders = mergeOrdersLists(existingOrders, [orderObj]);
-          await store.setJSON("orders", {
-            updatedAt,
-            value: mergedOrders,
-          });
-
-          if (!alreadyExisted && Array.isArray(orderObj.items)) {
-            const products = unwrapBlobEnvelope(
-              await store.get("products", { type: "json", consistency: "strong" })
-            );
-            if (Array.isArray(products)) {
-              let changed = false;
-              const nextProducts = products.map((p: Record<string, unknown>) => {
-                const item = (orderObj.items as Array<{ productId?: string; quantity?: number }>).find(
-                  (it) => it && it.productId === p.id
-                );
-                if (!item || typeof p.stock !== "number") return p;
-                const qty = Math.max(0, Number(item.quantity) || 0);
-                if (!qty) return p;
-                changed = true;
-                const newStock = Math.max(0, (p.stock as number) - qty);
-                return {
-                  ...p,
-                  stock: newStock,
-                  status:
-                    newStock === 0
-                      ? "out_of_stock"
-                      : p.status === "out_of_stock"
-                      ? "available"
-                      : p.status,
-                  updatedAt: new Date(updatedAt).toISOString(),
-                };
-              });
-              if (changed) {
-                await store.setJSON("products", { updatedAt, value: nextProducts });
-              }
-            }
-          }
-
-          const authResult = await authenticateRequest(req, store, { now: updatedAt, env });
-          const canReadAllOrders =
-            authResult.authenticated &&
-            (authResult.principal.isSuperAdmin ||
-              authResult.principal.permissions.has("manage_orders"));
-          const includeCosts =
-            authResult.authenticated &&
-            (authResult.principal.isSuperAdmin ||
-              authResult.principal.permissions.has("view_costs_profits"));
-          const includeLicenseKeys =
-            authResult.authenticated &&
-            (authResult.principal.isSuperAdmin ||
-              authResult.principal.permissions.has("manage_products"));
-
-          return new Response(
-            JSON.stringify({
-              ok: true,
-              key: "orders",
-              updatedAt,
-              ordersCount: mergedOrders.length,
-              orders: canReadAllOrders
-                ? sanitizeOrdersForRole(mergedOrders, { includeCosts, includeLicenseKeys })
-                : [sanitizePublicAppendedOrder(orderObj)],
-            }),
-            { status: 200, headers }
-          );
+        // Order creation (public checkout and staff). Insert-only, idempotent,
+        // priced and numbered by the server. "appendOrder" is the legacy name
+        // still sent by cached older clients; it gets the same treatment.
+        if (body && (body.action === "placeOrder" || body.action === "appendOrder")) {
+          return await handlePlaceOrder(req, body, store, headers, getNow(), env);
         }
 
         // Every other write requires a valid, unexpired Bearer session token
@@ -952,15 +1129,13 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
 
         if (body && typeof body.key === "string" && isAllowedKey(body.key)) {
           const updatedAt = typeof body.updatedAt === "number" ? body.updatedAt : getNow();
-          const check = await authorizeAndReconcileWrite(body.key, body.value, store, principal);
+          const check = await reconcileAndWriteKey(store, body.key, body.value, updatedAt, principal);
           if (!check.ok) {
             return new Response(JSON.stringify({ ok: false, error: check.error }), {
               status: check.status,
               headers,
             });
           }
-
-          await store.setJSON(body.key, { updatedAt, value: check.value });
           return new Response(
             JSON.stringify({
               ok: true,
@@ -973,8 +1148,6 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
 
         if (body && body.batch && typeof body.batch === "object") {
           const now = getNow();
-          const preparedWrites: Array<{ key: AllowedKey; envelope: TimestampedEnvelope }> = [];
-
           for (const [k, item] of Object.entries(body.batch as Record<string, unknown>)) {
             if (!isAllowedKey(k) || item === undefined || item === null) continue;
             const isEnvelope =
@@ -984,29 +1157,17 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
             const rawEnvelope: TimestampedEnvelope = isEnvelope
               ? (item as TimestampedEnvelope)
               : { updatedAt: now, value: item };
-
-            const check = await authorizeAndReconcileWrite(
-              k,
-              rawEnvelope.value,
-              store,
-              principal
-            );
+            const keyUpdatedAt =
+              k === "orders" ? Math.max(rawEnvelope.updatedAt || now, now) : rawEnvelope.updatedAt || now;
+            const check = await reconcileAndWriteKey(store, k, rawEnvelope.value, keyUpdatedAt, principal);
             if (!check.ok) {
               return new Response(JSON.stringify({ ok: false, error: check.error }), {
                 status: check.status,
                 headers,
               });
             }
-            preparedWrites.push({
-              key: k,
-              envelope: {
-                updatedAt: k === "orders" ? Math.max(rawEnvelope.updatedAt || now, now) : rawEnvelope.updatedAt,
-                value: check.value,
-              },
-            });
           }
 
-          await Promise.all(preparedWrites.map((w) => store.setJSON(w.key, w.envelope)));
           return new Response(
             JSON.stringify({
               ok: true,
@@ -1027,6 +1188,12 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
         { status: 405, headers }
       );
     } catch (error) {
+      if (error instanceof CasConflictError) {
+        return new Response(JSON.stringify({ ok: false, code: "CONFLICT", error: error.message }), {
+          status: 409,
+          headers,
+        });
+      }
       console.error("Netlify Blobs store-data error:", error);
       return new Response(
         JSON.stringify({

@@ -26,7 +26,8 @@ import {
   persistStoreKey,
   persistStoreKeyWithAck,
   persistStoreBatch,
-  appendOrderToCloud,
+  placeOrderOnServer,
+  newOrderIdempotencyKey,
   mergeOrdersById,
   idbGet,
   idbSet,
@@ -168,7 +169,7 @@ interface StoreContextType {
   ) => void;
   
   // Orders & Shipping
-  createOrder: (orderData: Omit<Order, 'id' | 'createdAt' | 'status' | 'statusHistory' | 'bonDeLivraisonRef' | 'totalPurchaseCostDZD' | 'netProfitDZD'>) => Promise<Order>;
+  createOrder: (orderData: Omit<Order, 'id' | 'createdAt' | 'status' | 'statusHistory' | 'bonDeLivraisonRef' | 'totalPurchaseCostDZD' | 'netProfitDZD'>, idempotencyKey?: string) => Promise<Order>;
   updateOrderStatus: (orderId: string, status: OrderStatus, note?: string) => void;
   
   // Delivery Companies & 69 Wilayas
@@ -899,100 +900,58 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   };
 
-  // Create Order with Snapshot Purchase Costs & License Assignment
-  const createOrder = async (orderData: Omit<Order, 'id' | 'createdAt' | 'status' | 'statusHistory' | 'bonDeLivraisonRef' | 'totalPurchaseCostDZD' | 'netProfitDZD'>): Promise<Order> => {
-    const randomCode = Math.floor(1000 + Math.random() * 9000);
-    const orderId = `TL-${randomCode}`;
-    const blRef = `BL-${new Date().getFullYear()}-${randomCode}`;
-
-    // Calculate total purchase cost snapshot
-    let totalPurchaseCost = 0;
-    const itemsWithSnapshot = orderData.items.map(item => {
-      const prod = products.find(p => p.id === item.productId);
-      const purchasePrice = prod?.purchasePriceDZD || 0;
-      totalPurchaseCost += purchasePrice * item.quantity;
-
-      // If digital software product, assign available license key
-      let assignedKey: string | undefined = undefined;
-      if (prod?.isDigital && prod.digitalDetails?.licenseKeys) {
-        const availableKey = prod.digitalDetails.licenseKeys.find(k => !k.isUsed);
-        if (availableKey) {
-          assignedKey = availableKey.key;
-          availableKey.isUsed = true;
-          availableKey.orderId = orderId;
-          availableKey.assignedToCustomer = orderData.customerName;
-          availableKey.assignedAt = new Date().toISOString();
-        }
-      }
-
-      const rawImg = item.image || prod?.images?.[0] || '';
-      const compactImage = rawImg.startsWith('data:') && rawImg.length > 500 ? '' : rawImg;
-
-      return {
-        ...item,
-        image: compactImage,
-        purchasePriceDZD: purchasePrice,
-        sku: prod?.sku || item.sku || 'N/A',
-        barcode: prod?.barcode || '',
-        assignedLicenseKey: assignedKey
-      };
-    });
-
-    const netProfitDZD = orderData.totalDZD - totalPurchaseCost - (orderData.discountDZD || 0);
-
-    const newOrder: Order = {
-      ...orderData,
-      id: orderId,
-      bonDeLivraisonRef: blRef,
-      items: itemsWithSnapshot,
-      totalPurchaseCostDZD: totalPurchaseCost,
-      netProfitDZD,
-      status: 'new',
-      statusHistory: [
-        {
-          status: 'new',
-          changedAt: new Date().toISOString(),
-          changedBy: 'Client Web (Checkout)'
-        }
-      ],
-      createdAt: new Date().toISOString()
+  // Create Order: the server assigns the number, prices, totals, costs and status,
+  // stores it insert-only and deducts stock. License keys are never assigned here;
+  // authorized employees send them after confirmation and payment.
+  const createOrder = async (
+    orderData: Omit<Order, 'id' | 'createdAt' | 'status' | 'statusHistory' | 'bonDeLivraisonRef' | 'totalPurchaseCostDZD' | 'netProfitDZD'>,
+    idempotencyKey: string = newOrderIdempotencyKey()
+  ): Promise<Order> => {
+    const orderInput = {
+      customerName: orderData.customerName,
+      customerPhone: orderData.customerPhone,
+      wilaya: orderData.wilaya,
+      commune: orderData.commune,
+      address: orderData.address,
+      deliveryCompanyId: orderData.deliveryCompanyId,
+      deliveryMethod: orderData.deliveryMethod,
+      paymentMethod: orderData.paymentMethod,
+      notes: orderData.notes,
+      // Prices the customer saw: only used by the server to detect a price change.
+      items: orderData.items.map(item => ({
+        productId: item.productId,
+        quantity: item.quantity,
+        priceDZD: item.priceDZD
+      })),
+      deliveryFeeDZD: orderData.deliveryFeeDZD,
+      totalDZD: orderData.totalDZD
     };
 
-    // Deduct stock: if an employee is logged in, record full movement; for public checkout, update local UI state while appendOrderToCloud deducts stock server-side
-    if (currentEmployee) {
-      itemsWithSnapshot.forEach(orderItem => {
-        recordStockMovement(
-          orderItem.productId,
-          'out_sale',
-          -orderItem.quantity,
-          `Commande ${orderId}`,
-          orderId
-        );
-      });
-    } else {
-      setProducts(prev =>
-        prev.map(p => {
-          const ordered = itemsWithSnapshot.find(i => i.productId === p.id);
-          if (!ordered) return p;
-          const newStock = Math.max(0, p.stock - ordered.quantity);
-          return {
-            ...p,
-            stock: newStock,
-            status: (newStock === 0 ? 'out_of_stock' : p.status) as Product['status'],
-          };
-        })
-      );
-    }
-
-    const nextOrders = mergeOrdersById(orders, [newOrder]);
-    setOrders(nextOrders);
-    const syncedOrders = await appendOrderToCloud(newOrder, nextOrders);
+    const { order: savedOrder, orders: syncedOrders } = await placeOrderOnServer<Order>(
+      orderInput,
+      idempotencyKey,
+      orders
+    );
     setOrders(syncedOrders);
 
+    // Reflect the server-side stock deduction locally until the next sync.
+    setProducts(prev =>
+      prev.map(p => {
+        const ordered = savedOrder.items.find(i => i.productId === p.id);
+        if (!ordered) return p;
+        const newStock = Math.max(0, p.stock - ordered.quantity);
+        return {
+          ...p,
+          stock: newStock,
+          status: (newStock === 0 ? 'out_of_stock' : p.status) as Product['status'],
+        };
+      })
+    );
+
     if (currentEmployee) {
-      logActivity('ORDER_STATUS_UPDATE', `Nouvelle commande enregistrée ${orderId} (${orderData.customerName})`, orderId);
+      logActivity('ORDER_STATUS_UPDATE', `Nouvelle commande enregistrée ${savedOrder.id} (${savedOrder.customerName})`, savedOrder.id);
     }
-    return newOrder;
+    return savedOrder;
   };
 
   // Order Status Workflow

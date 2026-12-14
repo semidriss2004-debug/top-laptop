@@ -4,6 +4,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useStore } from '../context/StoreContext';
 import { Order, PaymentMethod, DeliveryMethod } from '../types';
 import { trackInitiateCheckout, trackPurchase } from '../utils/metaPixel';
+import { OrderSubmissionError, newOrderIdempotencyKey, type OrderPriceChange, type OrderQuote } from '../services/storage';
 import { 
   X, 
   Truck, 
@@ -46,6 +47,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cod');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  // One idempotency key per checkout attempt: retries of the same attempt can never
+  // create a second order. A fresh key is used once the order succeeds.
+  const [idempotencyKey, setIdempotencyKey] = useState(() => newOrderIdempotencyKey());
+  // Prices confirmed by the server after a price change, shown for explicit approval.
+  const [priceReview, setPriceReview] = useState<{ changes: OrderPriceChange[]; quote: OrderQuote } | null>(null);
+  const [approvedQuote, setApprovedQuote] = useState<OrderQuote | null>(null);
 
   const activeWilayas = useMemo(() => {
     const filtered = (wilayas || []).filter(w => w.isActive);
@@ -159,12 +166,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     setIsSubmitting(true);
 
     try {
+      const approvedPrice = (productId: string, fallback: number) =>
+        approvedQuote?.items.find(i => i.productId === productId)?.priceDZD ?? fallback;
       const orderItems = items.map(item => ({
         productId: item.product.id,
         sku: item.product.sku,
         barcode: item.product.barcode,
         name: item.product.name,
-        priceDZD: item.product.priceDZD,
+        priceDZD: approvedPrice(item.product.id, item.product.priceDZD),
         purchasePriceDZD: item.product.purchasePriceDZD || 0,
         quantity: item.quantity,
         image: item.product.images[0] || '',
@@ -193,27 +202,44 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         deliveryCompanyName: activeCompany?.name || 'Yalidine Express',
         deliveryMethod,
         items: orderItems,
-        subtotalDZD,
-        deliveryFeeDZD: deliveryFee,
-        totalDZD: totalAmount,
+        subtotalDZD: approvedQuote ? approvedQuote.subtotalDZD : subtotalDZD,
+        deliveryFeeDZD: approvedQuote ? approvedQuote.deliveryFeeDZD : deliveryFee,
+        totalDZD: approvedQuote ? approvedQuote.totalDZD : totalAmount,
         paymentMethod,
         paymentStatus: 'pending',
         notes: notes.trim()
-      });
+      }, idempotencyKey);
 
       trackPurchase(newOrder);
       clearCart();
+      setIdempotencyKey(newOrderIdempotencyKey());
+      setPriceReview(null);
+      setApprovedQuote(null);
       setIsSubmitting(false);
       onClose();
       onOrderSuccess(newOrder);
     } catch (err) {
       console.error(err);
+      setIsSubmitting(false);
+      if (err instanceof OrderSubmissionError && err.code === 'PRICE_CHANGED' && err.quote) {
+        // Never change a price silently: show the new prices and wait for approval.
+        setApprovedQuote(null);
+        setPriceReview({ changes: err.priceChanges, quote: err.quote });
+        return;
+      }
+      if (err instanceof OrderSubmissionError && err.code === 'PRODUCT_UNAVAILABLE') {
+        setErrorMsg(
+          language === 'ar'
+            ? 'أحد المنتجات في سلتك لم يعد متوفراً. يرجى تعديل السلة ثم المحاولة مجدداً.'
+            : "Un article de votre panier n'est plus disponible. Veuillez modifier votre panier puis réessayer."
+        );
+        return;
+      }
       setErrorMsg(
         language === 'ar'
-          ? 'حدث خطأ أثناء تأكيد الطلب. يرجى المحاولة مرة أخرى.'
-          : 'Erreur lors de la validation de la commande. Veuillez réessayer.'
+          ? 'لم يتم تسجيل الطلب. يرجى التحقق من الاتصال والمحاولة مرة أخرى — لن يتم تكرار طلبك.'
+          : "La commande n'a pas été enregistrée. Vérifiez votre connexion et réessayez — votre commande ne sera pas dupliquée."
       );
-      setIsSubmitting(false);
     }
   };
 
@@ -257,6 +283,55 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             <div className="p-3.5 rounded-xl bg-rose-950/60 border border-rose-500/50 text-rose-200 text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 flex-shrink-0 text-rose-400" />
               <span>{errorMsg}</span>
+            </div>
+          )}
+
+          {priceReview && (
+            <div className="p-3.5 rounded-xl bg-blue-950/60 border border-cyan-500/50 text-slate-200 text-xs space-y-2">
+              <div className="flex items-center gap-2 font-bold text-cyan-300">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span>
+                  {language === 'ar'
+                    ? 'تغيّرت الأسعار أثناء إتمام الطلب. يرجى مراجعة السعر الجديد والموافقة عليه.'
+                    : 'Les prix ont changé pendant votre commande. Veuillez vérifier et approuver le nouveau total.'}
+                </span>
+              </div>
+              {priceReview.changes.map(c => (
+                <div key={c.productId} className="flex justify-between gap-2">
+                  <span className="truncate">{c.name}</span>
+                  <span className="whitespace-nowrap">
+                    <span className="line-through text-slate-500 mr-1">{formatPrice(c.previousPriceDZD)}</span>
+                    <span className="font-bold text-white">{formatPrice(c.currentPriceDZD)}</span>
+                  </span>
+                </div>
+              ))}
+              <div className="flex justify-between gap-2 text-slate-300">
+                <span>{language === 'ar' ? 'رسوم التوصيل' : 'Livraison'}</span>
+                <span>{formatPrice(priceReview.quote.deliveryFeeDZD)}</span>
+              </div>
+              <div className="flex justify-between gap-2 font-black text-white">
+                <span>{language === 'ar' ? 'المجموع الجديد' : 'Nouveau total'}</span>
+                <span>{formatPrice(priceReview.quote.totalDZD)}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setApprovedQuote(priceReview.quote);
+                  setPriceReview(null);
+                }}
+                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 text-white font-bold cursor-pointer"
+              >
+                {language === 'ar'
+                  ? 'أوافق على السعر الجديد'
+                  : "J'accepte le nouveau prix"}
+              </button>
+            </div>
+          )}
+
+          {approvedQuote && !priceReview && (
+            <div className="p-3 rounded-xl bg-blue-950/40 border border-blue-800/60 text-slate-300 text-xs flex justify-between">
+              <span>{language === 'ar' ? 'المجموع المعتمد' : 'Total approuvé'}</span>
+              <span className="font-bold text-white">{formatPrice(approvedQuote.totalDZD)}</span>
             </div>
           )}
 
@@ -547,7 +622,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           {/* Submit Button */}
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || priceReview !== null}
             className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-blue-600 via-cyan-600 to-blue-500 hover:from-blue-500 hover:to-cyan-400 text-white font-black text-base shadow-[0_0_25px_rgba(0,140,255,0.4)] transition-all flex items-center justify-center gap-2 cursor-pointer transform active:scale-98 disabled:opacity-50"
           >
             {isSubmitting ? (
