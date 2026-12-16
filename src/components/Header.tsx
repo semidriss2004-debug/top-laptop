@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { CategoryIcon, accentOf } from './categoryVisuals';
 import { Logo } from './Logo';
 import { useLanguage } from '../context/LanguageContext';
 import { useCart } from '../context/CartContext';
@@ -14,14 +15,8 @@ import {
   ShieldCheck, 
   Menu, 
   X, 
-  Laptop, 
-  Gamepad2, 
-  Briefcase, 
   Sparkles,
-  Key,
   Truck,
-  Monitor,
-  Headphones,
   Phone,
   MessageCircle
 } from 'lucide-react';
@@ -56,7 +51,8 @@ export const Header: React.FC<HeaderProps> = ({
   const { language, toggleLanguage, t } = useLanguage();
   const { totalItemsCount, setIsCartOpen } = useCart();
   const { activeTheme } = useTheme();
-  const { catalogProducts: products, settings } = useStore();
+  const { catalogProducts: products, settings, activeCategories } = useStore();
+  const menuCategories = activeCategories.filter((c) => c.showInMenu);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const siteConfig = getEffectiveSiteConfig(settings);
@@ -307,89 +303,23 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="text-[10px] opacity-80 font-mono">({countByCat('all')})</span>
           </button>
 
-          <button
-            onClick={() => handlePickCategory('gaming')}
-            className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer ${
-              selectedCategory === 'gaming'
-                ? 'bg-blue-600 text-white font-bold shadow-sm'
-                : 'text-slate-400 hover:text-white hover:bg-blue-950/40'
-            }`}
-          >
-            <Gamepad2 className="w-3.5 h-3.5 text-cyan-400" />
-            <span>{t('catGaming')}</span>
-          </button>
-
-          <button
-            onClick={() => handlePickCategory('professional')}
-            className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer ${
-              selectedCategory === 'professional'
-                ? 'bg-blue-600 text-white font-bold shadow-sm'
-                : 'text-slate-400 hover:text-white hover:bg-blue-950/40'
-            }`}
-          >
-            <Laptop className="w-3.5 h-3.5 text-blue-400" />
-            <span>{t('catProfessional')}</span>
-          </button>
-
-          <button
-            onClick={() => handlePickCategory('business')}
-            className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer ${
-              selectedCategory === 'business'
-                ? 'bg-blue-600 text-white font-bold shadow-sm'
-                : 'text-slate-400 hover:text-white hover:bg-blue-950/40'
-            }`}
-          >
-            <Briefcase className="w-3.5 h-3.5 text-slate-400" />
-            <span>{t('catBusiness')}</span>
-          </button>
-
-          <button
-            onClick={() => handlePickCategory('desktops')}
-            className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer ${
-              selectedCategory === 'desktops'
-                ? 'bg-blue-600 text-white font-bold shadow-sm'
-                : 'text-slate-400 hover:text-white hover:bg-blue-950/40'
-            }`}
-          >
-            <Monitor className="w-3.5 h-3.5 text-teal-400" />
-            <span>{language === 'ar' ? 'أجهزة مكتبية' : 'PC de Bureau'}</span>
-          </button>
-
-          <button
-            onClick={() => handlePickCategory('software_digital')}
-            className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer ${
-              selectedCategory === 'software_digital'
-                ? 'bg-indigo-600 text-white font-bold shadow-sm'
-                : 'text-slate-400 hover:text-indigo-400 hover:bg-blue-950/40'
-            }`}
-          >
-            <Key className="w-3.5 h-3.5 text-indigo-400" />
-            <span>{language === 'ar' ? 'برامج ورخص رقمية' : 'Logiciels & Licences'}</span>
-          </button>
-
-          <button
-            onClick={() => handlePickCategory('laptop_bags_cases')}
-            className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer ${
-              selectedCategory === 'laptop_bags_cases'
-                ? 'bg-amber-600 text-white font-bold shadow-sm'
-                : 'text-slate-400 hover:text-amber-400 hover:bg-blue-950/40'
-            }`}
-          >
-            <Briefcase className="w-3.5 h-3.5 text-amber-400" />
-            <span>{language === 'ar' ? 'حقائب وحوافظ PC' : 'Sacs & Housses'}</span>
-          </button>
-
-          <button
-            onClick={() => handlePickCategory('accessories')}
-            className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer ${
-              selectedCategory === 'accessories'
-                ? 'bg-blue-600 text-white font-bold shadow-sm'
-                : 'text-slate-400 hover:text-white hover:bg-blue-950/40'
-            }`}
-          >
-            <Headphones className="w-3.5 h-3.5 text-cyan-400" />
-            <span>{language === 'ar' ? 'إكسسوارات' : 'Accessoires'}</span>
-          </button>
+          {menuCategories.map((cat) => {
+            const acc = accentOf(cat.accent);
+            return (
+              <button
+                key={cat.id}
+                onClick={() => handlePickCategory(cat.id)}
+                className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer ${
+                  selectedCategory === cat.id
+                    ? `${acc.selected} text-white font-bold shadow-sm`
+                    : `text-slate-400 ${acc.hover} hover:bg-blue-950/40`
+                }`}
+              >
+                <CategoryIcon icon={cat.icon} className={`w-3.5 h-3.5 ${acc.icon}`} />
+                <span>{language === 'ar' ? cat.menuNameAr || cat.nameAr : cat.menuNameFr || cat.nameFr}</span>
+              </button>
+            );
+          })}
 
           <div className="h-4 w-px bg-blue-900/50 mx-1" />
 
@@ -420,36 +350,15 @@ export const Header: React.FC<HeaderProps> = ({
             >
               {t('catAll')} ({countByCat('all')})
             </button>
-            <button
-              onClick={() => handlePickCategory('gaming')}
-              className="p-2.5 rounded-xl bg-blue-950/40 text-cyan-300 text-start border border-blue-900/30"
-            >
-              {t('catGaming')}
-            </button>
-            <button
-              onClick={() => handlePickCategory('professional')}
-              className="p-2.5 rounded-xl bg-blue-950/40 text-blue-300 text-start border border-blue-900/30"
-            >
-              {t('catProfessional')}
-            </button>
-            <button
-              onClick={() => handlePickCategory('business')}
-              className="p-2.5 rounded-xl bg-blue-950/40 text-slate-200 text-start border border-blue-900/30"
-            >
-              {t('catBusiness')}
-            </button>
-            <button
-              onClick={() => handlePickCategory('software_digital')}
-              className="p-2.5 rounded-xl bg-blue-950/40 text-indigo-300 text-start border border-blue-900/30"
-            >
-              {language === 'ar' ? 'برامج ورخص رقمية' : 'Logiciels & Licences'}
-            </button>
-            <button
-              onClick={() => handlePickCategory('laptop_bags_cases')}
-              className="p-2.5 rounded-xl bg-blue-950/40 text-amber-300 text-start border border-blue-900/30"
-            >
-              {language === 'ar' ? 'حقائب وحوافظ PC' : 'Sacs & Housses'}
-            </button>
+            {menuCategories.map((cat) => (
+              <button
+                key={cat.id}
+                onClick={() => handlePickCategory(cat.id)}
+                className={`p-2.5 rounded-xl bg-blue-950/40 ${accentOf(cat.accent).menuText} text-start border border-blue-900/30`}
+              >
+                {language === 'ar' ? cat.menuNameAr || cat.nameAr : cat.menuNameFr || cat.nameFr}
+              </button>
+            ))}
             <button
               onClick={() => {
                 onOpenTracking();

@@ -44,18 +44,10 @@ export const Filters: React.FC<FiltersProps> = ({
   const { catalogProducts: products } = useStore();
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  const { activeCategories } = useStore();
   const categories = [
     { id: 'all', labelFr: 'Tous les produits', labelAr: 'جميع المنتجات' },
-    { id: 'gaming', labelFr: 'Gaming & e-Sport', labelAr: 'ألعاب ورياضات إلكترونية' },
-    { id: 'professional', labelFr: 'Créateurs & Pro', labelAr: 'صناع المحتوى والمحترفين' },
-    { id: 'business', labelFr: 'Bureautique & Entreprise', labelAr: 'إدارة وأعمال مكتبية' },
-    { id: 'laptops', labelFr: 'PC Portables Ultra', labelAr: 'أجهزة محمولة خفيفة' },
-    { id: 'desktops', labelFr: 'PC de Bureau & Tours', labelAr: 'أجهزة مكتبية' },
-    { id: 'software_digital', labelFr: 'Logiciels & Licences', labelAr: 'برامج ورخص رقمية' },
-    { id: 'laptop_bags_cases', labelFr: 'Sacs & Housses PC', labelAr: 'حقائب وحوافظ لابتوب' },
-    { id: 'accessories', labelFr: 'Accessoires & Périphériques', labelAr: 'ملحقات وإكسسوارات' },
-    { id: 'components', labelFr: 'Composants & Pièces', labelAr: 'قطع ومكونات الكمبيوتر' },
-    { id: 'printers', labelFr: 'Imprimantes', labelAr: 'طابعات وماسحات' }
+    ...activeCategories.map((c) => ({ id: c.id, labelFr: c.nameFr, labelAr: c.nameAr })),
   ];
 
   // Combine default brands with any active brand in catalog

@@ -17,8 +17,11 @@ import {
   CommercialDocument,
   DocumentCompanySettings,
   CustomerRecord,
-  RecycleBinEntry
+  RecycleBinEntry,
+  CategoryDef
 } from '../types';
+import { DEFAULT_CATEGORIES } from '../data/defaultCategories';
+import { setCategories as setCategoryRegistry, getCategories as getRegistryCategories } from '../utils/categoryRegistry';
 import { INITIAL_PRODUCTS, INITIAL_SETTINGS, INITIAL_EMPLOYEES } from '../data/initialProducts';
 import { INITIAL_69_WILAYAS } from '../data/wilayas69';
 import { INITIAL_DELIVERY_COMPANIES } from '../data/initialDeliveryCompanies';
@@ -174,6 +177,11 @@ interface StoreContextType {
   // Orders & Shipping
   createOrder: (orderData: Omit<Order, 'id' | 'createdAt' | 'status' | 'statusHistory' | 'bonDeLivraisonRef' | 'totalPurchaseCostDZD' | 'netProfitDZD'>, idempotencyKey?: string, acceptNow?: boolean) => Promise<Order>;
   updateOrderStatus: (orderId: string, status: OrderStatus, note?: string) => Promise<{ ok: boolean; error?: string; code?: string }>;
+  /** Product categories (admin-managed). */
+  categories: CategoryDef[];
+  /** Categories shown in the storefront. */
+  activeCategories: CategoryDef[];
+  saveCategories: (list: CategoryDef[]) => Promise<{ ok: boolean; error?: string }>;
   /** Products shown in listings and search (discontinued products excluded). */
   catalogProducts: Product[];
   setProductDiscontinued: (productId: string, discontinued: boolean) => Promise<{ ok: boolean; error?: string }>;
@@ -285,6 +293,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     return INITIAL_69_WILAYAS;
   });
+
+  // 2b. Product categories (managed from the admin panel; defaults until edited)
+  const [categories, setCategoriesState] = useState<CategoryDef[]>(() => {
+    try {
+      const saved = localStorage.getItem('top_laptop_categories_v1');
+      const parsed = saved ? JSON.parse(saved) : null;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        setCategoryRegistry(parsed);
+        return getRegistryCategories();
+      }
+    } catch (e) {
+      console.error(e);
+    }
+    return DEFAULT_CATEGORIES;
+  });
+  const applyCategories = (list: CategoryDef[]) => {
+    setCategoryRegistry(list);
+    setCategoriesState(getRegistryCategories());
+  };
 
   // 3. Delivery Companies
   const [deliveryCompanies, setDeliveryCompanies] = useState<DeliveryCompany[]>(() => {
@@ -507,6 +534,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const remote = await fetchAllCloudAndLocalState(true);
     if (Array.isArray(remote.products)) {
       setProducts(remote.products);
+    }
+    if (Array.isArray(remote.categories) && remote.categories.length > 0) {
+      applyCategories(remote.categories);
     }
     if (remote.settings && typeof remote.settings === 'object') {
       const { normalized, migratedLegacyPhone } = normalizeStoreSettings(remote.settings);
@@ -959,7 +989,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return { ok: true };
   };
 
-  const catalogProducts = React.useMemo(() => products.filter(p => !p.discontinued), [products]);
+  const activeCategories = React.useMemo(() => categories.filter(c => c.active), [categories]);
+  const inactiveCategoryIds = React.useMemo(
+    () => new Set(categories.filter(c => !c.active).map(c => c.id)),
+    [categories]
+  );
+  // Listings hide discontinued products and products of hidden categories.
+  const catalogProducts = React.useMemo(
+    () => products.filter(p => !p.discontinued && !inactiveCategoryIds.has(p.category)),
+    [products, inactiveCategoryIds]
+  );
+
+  const saveCategories = async (list: CategoryDef[]) => {
+    const { status, data } = await callStoreAction({ action: 'categoriesSave', categories: list });
+    if (status !== 200 || !data?.ok) return { ok: false, error: data?.error || 'Enregistrement refusé' };
+    const saved: CategoryDef[] = Array.isArray(data.categories) ? data.categories : list;
+    applyCategories(saved);
+    safeLocalStorageSet('top_laptop_categories_v1', saved);
+    logActivity('PRODUCT_UPDATE', 'Mise à jour de la liste des catégories', 'categories');
+    return { ok: true };
+  };
 
   const setProductDiscontinued = async (productId: string, discontinued: boolean) => {
     const { status, data } = await callStoreAction({ action: 'productSetDiscontinued', productId, discontinued });
@@ -1744,6 +1793,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updateOrderStatus,
         deleteOrder,
         catalogProducts,
+        categories,
+        activeCategories,
+        saveCategories,
         setProductDiscontinued,
         fetchRecycleBin,
         restoreDeletedOrder,

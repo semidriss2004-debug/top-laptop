@@ -146,3 +146,31 @@
     break-inside: auto !important;
   }
 }
+
+/* ==========================================================================
+   NETLIFY "Powered by Netlify" BADGE — reserved space (screen only)
+   Netlify injects a fixed badge (~194×64 px) in the bottom-right corner on the
+   free plan; it cannot be removed. Keep every control, sticky bar and modal
+   footer out from under it instead of hiding it.
+   ========================================================================== */
+@media screen {
+  :root {
+    --nf-badge-space: 84px;
+  }
+
+  /* Page ends (storefront footer, admin content, admin side menus, cart drawer,
+     product buy bar): the last buttons can always scroll above the badge. */
+  .nf-badge-safe-pad {
+    padding-bottom: var(--nf-badge-space) !important;
+  }
+
+  /* Centered modal windows (overlay = fixed inset-0 z-50): keep the window, and
+     so its footer buttons, inside the area above the badge. */
+  .fixed.inset-0.z-50:not(.overflow-hidden):not(.nf-badge-ignore) {
+    padding-bottom: var(--nf-badge-space) !important;
+  }
+  .fixed.inset-0.z-50:not(.overflow-hidden):not(.nf-badge-ignore) > :not(.absolute) {
+    max-height: calc(100dvh - var(--nf-badge-space) - 1.5rem) !important;
+    overflow-y: auto;
+  }
+}

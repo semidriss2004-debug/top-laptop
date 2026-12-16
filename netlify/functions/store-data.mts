@@ -30,6 +30,7 @@ import { normalizeProductList } from "../lib/products.mts";
 import { adjustStock, transitionOrderStatus, type TransitionActor } from "../lib/stockOps.mts";
 import { handleEmployeeAction } from "../lib/employees.mts";
 import { handleFinanceAction } from "../lib/finance.mts";
+import { validateCategories } from "../lib/categories.mts";
 import {
   deleteOrderToBin,
   listRecycleBin,
@@ -63,6 +64,7 @@ const ALLOWED_KEYS = [
   "commercialDocuments",
   "documentSettings",
   "customers",
+  "categories",
 ] as const;
 
 const DOC_TYPES = ["bl", "proforma", "facture", "receipt"] as const;
@@ -75,6 +77,7 @@ const PUBLIC_READ_KEYS = new Set<string>([
   "deliveryCompanies",
   "themeSettings",
   "documentSettings",
+  "categories",
 ]);
 
 type AllowedKey = (typeof ALLOWED_KEYS)[number];
@@ -524,6 +527,21 @@ async function authorizeAndReconcileWrite(
       return { ok: true, value: incomingValue };
     }
 
+    case "categories": {
+      if (!p.isSuperAdmin && (p.employee.role === "ACCOUNTANT" || !perms.has("manage_products"))) {
+        return { ok: false, status: 403, error: "Forbidden: manage_products permission required" };
+      }
+      const productsRaw = unwrapBlobEnvelope(
+        await store.get("products", { type: "json", consistency: "strong" })
+      );
+      const result = validateCategories(
+        incomingValue,
+        Array.isArray(productsRaw) ? (productsRaw as Record<string, unknown>[]) : []
+      );
+      if (!result.ok) return result;
+      return { ok: true, value: result.value };
+    }
+
     case "settings":
     case "themeSettings": {
       if (!p.isSuperAdmin && !perms.has("manage_settings")) {
@@ -792,6 +810,13 @@ async function handleAuthenticatedAction(
       ...(r.orders ? { orders: sanitizeOrdersForRole(r.orders, { includeCosts, includeLicenseKeys }) } : {}),
       ...(typeof r.purged === "number" ? { purged: r.purged } : {}),
     });
+  }
+
+  if (body.action === "categoriesSave") {
+    const r = await reconcileAndWriteKey(store, "categories", body.categories, now, principal);
+    if (!r.ok) return json(r.status, r);
+    const saved = envelopeValue(await store.get("categories", { type: "json", consistency: "strong" }));
+    return json(200, { ok: true, categories: saved });
   }
 
   if (body.action === "productSetDiscontinued") {

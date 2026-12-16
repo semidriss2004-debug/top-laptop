@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { readAdminViewState, saveAdminViewState } from '../../utils/adminViewState';
 import { useStore } from '../../context/StoreContext';
 import { Employee, EmployeeRole, EmployeePermission } from '../../types';
 import { getDefaultDocPermissionsForRole } from '../../utils/commercialDocuments';
@@ -49,7 +50,13 @@ const ALL_PERMISSIONS: { perm: EmployeePermission; label: string }[] = [
 export const EmployeesManagerView: React.FC = () => {
   const { employees, addEmployee, updateEmployee, deleteEmployee, activityLogs, currentEmployee } = useStore();
 
-  const [activeSubTab, setActiveSubTab] = useState<'employees' | 'logs'>('employees');
+  const [activeSubTab, setActiveSubTabState] = useState<'employees' | 'logs'>(() =>
+    readAdminViewState().employeesSubTab === 'logs' ? 'logs' : 'employees'
+  );
+  const setActiveSubTab = (sub: 'employees' | 'logs') => {
+    setActiveSubTabState(sub);
+    saveAdminViewState({ employeesSubTab: sub });
+  };
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
 

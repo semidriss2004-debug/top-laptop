@@ -1,4 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { CATEGORY_ICONS, accentOf } from './components/categoryVisuals';
+import { readAdminViewState, saveAdminViewState, clearAdminViewState } from './utils/adminViewState';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { StoreProvider, useStore } from './context/StoreContext';
@@ -35,10 +37,6 @@ import {
   Eye,
   X,
   Check,
-  Gamepad2,
-  Briefcase,
-  Key,
-  Sparkles,
   ArrowUpDown,
   RotateCcw,
 } from 'lucide-react';
@@ -47,7 +45,7 @@ type SortOption = 'default' | 'newest' | 'price_asc' | 'price_desc' | 'promo';
 
 const StorefrontContent: React.FC = () => {
   // `products` includes discontinued items (their URLs stay live); listings use the catalogue.
-  const { products, catalogProducts, isAdminAuthenticated, settings, deliveryCompanies } = useStore();
+  const { products, catalogProducts, activeCategories, isAdminAuthenticated, settings, deliveryCompanies } = useStore();
   const { addToCart, isCartOpen } = useCart();
   const { t, language } = useLanguage();
   const { activeTheme, previewThemeId, stopPreview, setTheme } = useTheme();
@@ -95,8 +93,19 @@ const StorefrontContent: React.FC = () => {
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
   const [isTrackingOpen, setIsTrackingOpen] = useState(false);
   const [isContactOpen, setIsContactOpen] = useState(false);
+  // After a refresh, return to the admin panel if it was open in this tab. If the
+  // session expired meanwhile, ask for the login again, then return to it.
+  const [isAdminViewOpen, setIsAdminViewOpenState] = useState(() => readAdminViewState().open);
   const [isAdminLoginOpen, setIsAdminLoginOpen] = useState(false);
-  const [isAdminViewOpen, setIsAdminViewOpen] = useState(false);
+  const setIsAdminViewOpen = (open: boolean) => {
+    setIsAdminViewOpenState(open);
+    if (open) saveAdminViewState({ open: true });
+    else clearAdminViewState();
+  };
+  useEffect(() => {
+    if (isAdminViewOpen && !isAdminAuthenticated) setIsAdminLoginOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Sync URL pathname / browser back-forward with React route state
   useEffect(() => {
@@ -329,59 +338,19 @@ const StorefrontContent: React.FC = () => {
     return <AdminDashboard onBackToStore={() => setIsAdminViewOpen(false)} />;
   }
 
-  // Quick Department Cards
-  const departmentCards = [
-    {
-      id: 'gaming',
-      titleAr: 'أجهزة الألعاب Gaming',
-      titleFr: 'Gaming & e-Sport',
-      subAr: 'RTX 4060 / 4070 / 4080',
-      subFr: 'RTX 4060 / 4070 / 4080',
-      icon: Gamepad2,
-      accent: 'from-cyan-500/20 to-blue-600/10 border-cyan-500/40 text-cyan-400',
-      count: catalogProducts.filter(p => p.category === 'gaming').length
-    },
-    {
-      id: 'professional',
-      titleAr: 'صناع المحتوى والمحترفين',
-      titleFr: 'Créateurs & Pro',
-      subAr: 'MacBook Pro • OLED • WS',
-      subFr: 'MacBook Pro • OLED • WS',
-      icon: Laptop,
-      accent: 'from-blue-500/20 to-indigo-600/10 border-blue-500/40 text-blue-400',
-      count: catalogProducts.filter(p => p.category === 'professional').length
-    },
-    {
-      id: 'business',
-      titleAr: 'الأعمال والمكاتب',
-      titleFr: 'Bureautique & Pro',
-      subAr: 'ThinkPad • Latitude • EliteBook',
-      subFr: 'ThinkPad • Latitude • EliteBook',
-      icon: Briefcase,
-      accent: 'from-emerald-500/20 to-teal-600/10 border-emerald-500/40 text-emerald-400',
-      count: catalogProducts.filter(p => p.category === 'business').length
-    },
-    {
-      id: 'software_digital',
-      titleAr: 'برامج ورخص أصلية',
-      titleFr: 'Logiciels & Licences',
-      subAr: 'Windows • Office • Antivirus',
-      subFr: 'Windows • Office • Antivirus',
-      icon: Key,
-      accent: 'from-indigo-500/20 to-purple-600/10 border-indigo-500/40 text-indigo-400',
-      count: catalogProducts.filter(p => p.category === 'software_digital').length
-    },
-    {
-      id: 'laptop_bags_cases',
-      titleAr: 'حقائب وإكسسوارات',
-      titleFr: 'Sacs & Bagagerie PC',
-      subAr: 'حماية احترافية ومقاومة للماء',
-      subFr: 'Protection antichoc & étanche',
-      icon: Sparkles,
-      accent: 'from-amber-500/20 to-orange-600/10 border-amber-500/40 text-amber-400',
-      count: catalogProducts.filter(p => p.category === 'laptop_bags_cases').length
-    }
-  ];
+  // Quick Department Cards (categories marked "featured" in the admin panel)
+  const departmentCards = activeCategories
+    .filter(c => c.featured)
+    .map(c => ({
+      id: c.id,
+      titleAr: c.nameAr,
+      titleFr: c.nameFr,
+      subAr: c.taglineAr || '',
+      subFr: c.taglineFr || '',
+      icon: CATEGORY_ICONS[c.icon] || CATEGORY_ICONS.tag,
+      accent: accentOf(c.accent).card,
+      count: catalogProducts.filter(p => p.category === c.id).length
+    }));
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
@@ -749,7 +718,10 @@ const StorefrontContent: React.FC = () => {
       {/* Admin Login Gateway Modal */}
       <AdminLoginModal
         isOpen={isAdminLoginOpen}
-        onClose={() => setIsAdminLoginOpen(false)}
+        onClose={() => {
+          setIsAdminLoginOpen(false);
+          if (!isAdminAuthenticated) setIsAdminViewOpen(false);
+        }}
         onSuccess={() => {
           setIsAdminLoginOpen(false);
           setIsAdminViewOpen(true);

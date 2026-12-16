@@ -92,10 +92,11 @@ export const CommercialDocumentPrintModal: React.FC<CommercialDocumentPrintModal
     >
       <div
         onClick={(e) => e.stopPropagation()}
+        data-admin-i18n="off"
         className="printable-slip-card commercial-doc-flow relative w-full max-w-4xl bg-white text-slate-900 rounded-2xl sm:rounded-3xl border border-slate-300 shadow-2xl overflow-hidden my-auto max-h-[93dvh] flex flex-col print:max-h-none print:m-0 print:border-none print:shadow-none print:rounded-none print:overflow-visible"
       >
         {/* Top Action Toolbar (Hidden during print) */}
-        <div className="p-3 sm:p-4 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2 print:hidden">
+        <div data-admin-i18n="on" className="p-3 sm:p-4 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2 print:hidden">
           <div className="flex items-center gap-2 min-w-0">
             <FileText className="w-4 h-4 sm:w-5 sm:h-5 text-cyan-400 flex-shrink-0" />
             <span className="font-bold text-xs sm:text-sm truncate">

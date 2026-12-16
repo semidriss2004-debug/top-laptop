@@ -37,7 +37,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ onProceedToCheckout }) =
         onClick={(e) => e.stopPropagation()}
         className={`absolute inset-y-0 ${
           language === 'ar' ? 'left-0' : 'right-0'
-        } max-w-full w-full sm:w-[480px] bg-[#080F1C] border-s border-blue-900/50 shadow-2xl flex flex-col z-10`}
+        } max-w-full w-full sm:w-[480px] bg-[#080F1C] border-s border-blue-900/50 shadow-2xl flex flex-col z-10 nf-badge-safe-pad`}
       >
         {/* Drawer Header */}
         <div className="p-5 border-b border-blue-900/40 bg-[#050A14] flex items-center justify-between">

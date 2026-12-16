@@ -321,7 +321,8 @@ export type StoreKey =
   | 'themeSettings'
   | 'commercialDocuments'
   | 'documentSettings'
-  | 'customers';
+  | 'customers'
+  | 'categories';
 
 export const LOCAL_STORAGE_KEY_MAP: Record<StoreKey, string> = {
   products: 'top_laptop_products_v3',
@@ -336,6 +337,7 @@ export const LOCAL_STORAGE_KEY_MAP: Record<StoreKey, string> = {
   commercialDocuments: 'top_laptop_commercial_documents_v1',
   documentSettings: 'top_laptop_document_settings_v1',
   customers: 'top_laptop_customers_v1',
+  categories: 'top_laptop_categories_v1',
 };
 
 export function mergeOrdersById<T extends { id: string; createdAt?: string; updatedAt?: string; statusHistory?: any[] }>(

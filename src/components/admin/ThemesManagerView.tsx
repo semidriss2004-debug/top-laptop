@@ -83,7 +83,7 @@ export const ThemesManagerView: React.FC = () => {
             <div className="flex items-center gap-2">
               <Eye className="w-4 h-4 text-cyan-400" />
               <span>
-                Mode prévisualisation actif : <strong>{allThemes.find(t => t.id === previewThemeId)?.nameFr}</strong>
+                Mode prévisualisation actif : <strong>{(() => { const th = allThemes.find(t => t.id === previewThemeId); return language === 'ar' ? th?.nameAr : th?.nameFr; })()}</strong>
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -231,7 +231,7 @@ export const ThemesManagerView: React.FC = () => {
                     className="w-3.5 h-3.5 rounded-full"
                     style={{ backgroundColor: th?.primaryColor }}
                   />
-                  <span className="font-bold text-white">{th?.nameFr}</span>
+                  <span className="font-bold text-white">{language === 'ar' ? th?.nameAr : th?.nameFr}</span>
                 </div>
 
                 <div className="flex items-center gap-1.5">

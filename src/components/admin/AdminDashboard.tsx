@@ -13,6 +13,10 @@ import { InventoryBarcodeView } from './InventoryBarcodeView';
 import { BackupRecoveryView } from './BackupRecoveryView';
 import { StoreSettingsView } from './StoreSettingsView';
 import { FinanceView } from './FinanceView';
+import { CategoriesManagerView } from './CategoriesManagerView';
+import { useAdminArabic } from '../../i18n/adminTranslator';
+import { getCategoryName } from '../../utils/categoryRegistry';
+import { readAdminViewState, saveAdminViewState } from '../../utils/adminViewState';
 import { ProductFormModal } from './ProductFormModal';
 import { 
   LayoutDashboard, 
@@ -40,7 +44,8 @@ import {
   X,
   Receipt,
   Wallet,
-  Building2
+  Building2,
+  FolderTree
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -65,6 +70,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
   
   type AdminTabId =
     | 'products'
+    | 'categories'
     | 'orders'
     | 'customers'
     | 'documents'
@@ -85,12 +91,44 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
     hasPermission('issue_facture') ||
     hasPermission('issue_receipt');
 
+  // Arabic for every admin screen when Arabic is selected (see adminTranslator).
+  const [adminRoot, setAdminRoot] = useState<HTMLDivElement | null>(null);
+  useAdminArabic(adminRoot, language === 'ar');
+
   const canAccessFinance =
     currentEmployee?.role === 'SUPER_ADMIN' ||
     currentEmployee?.role === 'ACCOUNTANT' ||
     hasPermission('view_finance');
 
-  const [activeTab, setActiveTab] = useState<AdminTabId>(() => {
+  const ALL_ADMIN_TABS: AdminTabId[] = [
+    'products', 'categories', 'orders', 'customers', 'documents', 'analytics', 'finance',
+    'inventory', 'delivery', 'themes', 'employees', 'backups', 'settings'
+  ];
+  const TAB_PERMISSIONS: Partial<Record<AdminTabId, Parameters<typeof hasPermission>[0]>> = {
+    products: 'manage_products',
+    categories: 'manage_products',
+    orders: 'manage_orders',
+    customers: 'manage_customers',
+    analytics: 'view_analytics',
+    inventory: 'manage_inventory',
+    delivery: 'manage_delivery',
+    themes: 'manage_settings',
+    settings: 'manage_settings',
+    employees: 'manage_employees',
+    backups: 'manage_backups',
+  };
+  const canOpenTab = (tab: AdminTabId): boolean => {
+    if (currentEmployee?.role === 'SUPER_ADMIN') return true;
+    if (tab === 'documents') return canAccessDocuments;
+    if (tab === 'finance') return canAccessFinance;
+    const perm = TAB_PERMISSIONS[tab];
+    return perm ? hasPermission(perm) : false;
+  };
+
+  const [activeTab, setActiveTabState] = useState<AdminTabId>(() => {
+    // After a page refresh, reopen the tab that was shown (if still allowed).
+    const saved = readAdminViewState().tab as AdminTabId | undefined;
+    if (saved && ALL_ADMIN_TABS.includes(saved) && canOpenTab(saved)) return saved;
     if (currentEmployee?.role === 'SUPER_ADMIN' || hasPermission('manage_products')) return 'products';
     if (hasPermission('manage_orders')) return 'orders';
     if (canAccessDocuments) return 'documents';
@@ -99,6 +137,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
     if (hasPermission('manage_delivery')) return 'delivery';
     return 'products';
   });
+
+  const setActiveTab = (tab: AdminTabId) => {
+    setActiveTabState(tab);
+    saveAdminViewState({ tab });
+  };
 
   const [pendingOrderForDoc, setPendingOrderForDoc] = useState<{
     orderId: string;
@@ -110,13 +153,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
     type: CommercialDocType;
   } | null>(null);
 
-  const [docSubTab, setDocSubTab] = useState<CommercialDocType | 'settings'>(() => {
+  const [docSubTab, setDocSubTabState] = useState<CommercialDocType | 'settings'>(() => {
+    const savedSub = readAdminViewState().docSubTab;
+    if (savedSub && ['bl', 'proforma', 'facture', 'receipt', 'settings'].includes(savedSub)) {
+      return savedSub as CommercialDocType | 'settings';
+    }
     if (currentEmployee?.role === 'SUPER_ADMIN' || hasPermission('issue_bl')) return 'bl';
     if (hasPermission('issue_proforma')) return 'proforma';
     if (hasPermission('issue_facture')) return 'facture';
     if (hasPermission('issue_receipt')) return 'receipt';
     return 'settings';
   });
+
+  const setDocSubTab = (sub: CommercialDocType | 'settings') => {
+    setDocSubTabState(sub);
+    saveAdminViewState({ docSubTab: sub });
+  };
 
   const [documentsMenuOpen, setDocumentsMenuOpen] = useState<boolean>(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
@@ -284,6 +336,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
       perm: 'view_analytics' as const
     },
     {
+      id: 'categories' as const,
+      label: language === 'ar' ? 'الأصناف' : 'Catégories',
+      icon: FolderTree,
+      perm: 'manage_products' as const
+    },
+    {
       id: 'finance' as const,
       label: language === 'ar' ? 'المالية والتقارير' : 'Finance & Rapports',
       icon: Wallet,
@@ -421,7 +479,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
   );
 
   return (
-    <div className="min-h-screen bg-[#050505] text-slate-100 flex flex-col">
+    <div ref={setAdminRoot} className="min-h-screen bg-[#050505] text-slate-100 flex flex-col">
       {/* Top Header */}
       <header className="bg-[#080F1C] border-b border-blue-900/40 sticky top-0 z-30 shadow-lg">
         <div className="px-4 sm:px-6 py-3 flex items-center justify-between gap-2">
@@ -513,7 +571,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
       {/* Dashboard Shell: Responsive Left/Right Sidebar + Main Content */}
       <div className="flex-1 flex relative">
         {/* Desktop Persistent Sidebar */}
-        <aside className="hidden lg:flex lg:flex-col w-64 flex-shrink-0 bg-[#080F1C] border-e border-blue-900/40 sticky top-[57px] h-[calc(100vh-57px)] overflow-y-auto">
+        <aside className="hidden lg:flex lg:flex-col w-64 flex-shrink-0 bg-[#080F1C] border-e border-blue-900/40 sticky top-[57px] h-[calc(100vh-57px)] overflow-y-auto nf-badge-safe-pad">
           <div className="px-4 pt-4 pb-2 text-[10px] font-mono uppercase tracking-widest text-slate-500 font-bold">
             {language === 'ar' ? 'القائمة الإدارية' : 'Navigation Admin'}
           </div>
@@ -528,7 +586,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
           >
             <aside
               onClick={(e) => e.stopPropagation()}
-              className="w-72 max-w-[82vw] h-full bg-[#080F1C] border-e border-blue-900/50 overflow-y-auto shadow-2xl"
+              className="w-72 max-w-[82vw] h-full bg-[#080F1C] border-e border-blue-900/50 overflow-y-auto shadow-2xl nf-badge-safe-pad"
             >
               <div className="p-4 border-b border-blue-900/40 flex items-center justify-between">
                 <span className="font-mono font-black text-sm text-white">
@@ -548,9 +606,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
         )}
 
         {/* Main Content Area */}
-        <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto p-4 sm:p-6">
+        <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto p-4 sm:p-6 nf-badge-safe-pad">
         {activeTab === 'analytics' && <AnalyticsView />}
         {activeTab === 'finance' && canAccessFinance && <FinanceView />}
+        {activeTab === 'categories' && canOpenTab('categories') && <CategoriesManagerView />}
 
         {activeTab === 'products' && (
           <div className="space-y-4">
@@ -618,7 +677,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
                         </td>
 
                         <td className="p-3 capitalize text-slate-300">
-                          {p.category.replace('_', ' ')}
+                          {getCategoryName(p.category, language)}
                         </td>
 
                         {canViewFinancials && (

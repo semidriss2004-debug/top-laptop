@@ -1,4 +1,5 @@
 import { Product, ProductCategory } from '../types';
+import { isValidCategoryId } from './categoryRegistry';
 
 export const PUBLIC_CATEGORIES: ProductCategory[] = [
   'gaming',
@@ -13,7 +14,8 @@ export const PUBLIC_CATEGORIES: ProductCategory[] = [
   'laptop_bags_cases',
 ];
 
-const VALID_CATEGORY_SET = new Set<string>(PUBLIC_CATEGORIES);
+// Valid category URLs follow the admin-managed category list.
+const VALID_CATEGORY_SET = { has: (id: string) => isValidCategoryId(id) };
 
 /**
  * Generates a clean, URL-safe slug from a product name + ID fallback.
