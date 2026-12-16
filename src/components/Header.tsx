@@ -83,14 +83,18 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Top micro banner */}
       <div className="bg-gradient-to-r from-blue-950 via-blue-900/60 to-black px-3 sm:px-6 py-1.5 text-[11px] sm:text-xs text-slate-300 border-b border-blue-900/20">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-shrink-0 sm:flex-shrink">
             <span className="flex h-2 w-2 relative flex-shrink-0">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
               <span className="relative inline-flex rounded-full h-2 w-2 bg-cyan-500"></span>
             </span>
             <span className="font-medium text-cyan-300 truncate hidden md:inline">{t('badgeOfficialStore')}</span>
-            <span className="font-bold text-blue-400 md:hidden">
-              {language === 'ar' ? '🇩🇿 توصيل 69 ولاية' : '🇩🇿 69 Wilayas'}
+            <span className="font-bold text-blue-400 md:hidden max-sm:leading-tight">
+              {language === 'ar' ? (
+                <>🇩🇿 توصيل<br className="sm:hidden" /> 69 ولاية</>
+              ) : (
+                <>🇩🇿 69<br className="sm:hidden" /> Wilayas</>
+              )}
             </span>
             <span className="hidden lg:inline text-slate-500">•</span>
             <span className="hidden lg:inline text-slate-400">{t('slogan')}</span>
@@ -101,7 +105,7 @@ export const Header: React.FC<HeaderProps> = ({
             <a
               href={telHref}
               onClick={() => trackContact('phone', displayPhone)}
-              className="flex items-center gap-1 text-emerald-400 hover:text-emerald-300 transition-colors font-mono"
+              className="flex items-center gap-1 text-emerald-400 hover:text-emerald-300 transition-colors font-mono whitespace-nowrap"
               title={language === 'ar' ? 'اتصل بنا مباشرة' : 'Appelez-nous directement'}
             >
               <Phone className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
@@ -143,7 +147,13 @@ export const Header: React.FC<HeaderProps> = ({
               className="flex items-center gap-1 text-cyan-400 hover:text-white transition-colors cursor-pointer"
             >
               <Truck className="w-3.5 h-3.5 text-cyan-400 flex-shrink-0" />
-              <span>{language === 'ar' ? 'تتبع طلبيتي' : 'Suivre ma commande'}</span>
+              <span className="max-sm:leading-tight max-sm:text-start">
+                {language === 'ar' ? (
+                  <>تتبع<br className="sm:hidden" /> طلبيتي</>
+                ) : (
+                  <>Suivre ma<br className="sm:hidden" /> commande</>
+                )}
+              </span>
             </button>
 
             <span className="text-slate-600">|</span>
@@ -151,10 +161,12 @@ export const Header: React.FC<HeaderProps> = ({
             {/* Admin Portal Shortcut */}
             <button
               onClick={onOpenAdmin}
+              aria-label={t('adminPortal')}
+              title={t('adminPortal')}
               className="flex items-center gap-1 text-slate-400 hover:text-cyan-400 transition-colors cursor-pointer"
             >
               <ShieldCheck className="w-3.5 h-3.5 text-blue-400 flex-shrink-0" />
-              <span>{t('adminPortal')}</span>
+              <span className="hidden sm:inline">{t('adminPortal')}</span>
             </button>
           </div>
         </div>
