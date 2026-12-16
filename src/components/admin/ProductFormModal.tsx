@@ -9,6 +9,8 @@ import {
   BagSubcategory,
   CompatibleLaptopSize
 } from '../../types';
+import { useLanguage } from '../../context/LanguageContext';
+import { getCategoryName } from '../../utils/categoryRegistry';
 import { useStore } from '../../context/StoreContext';
 import { 
   X, 
@@ -40,29 +42,22 @@ const BRANDS: ProductBrand[] = [
   'Targus', 'Samsonite', 'Other'
 ];
 
-const CATEGORIES: { id: ProductCategory; label: string }[] = [
-  { id: 'gaming', label: 'Gaming & e-Sport' },
-  { id: 'professional', label: 'Créateurs & Pro' },
-  { id: 'business', label: 'Bureautique & Entreprise' },
-  { id: 'laptops', label: 'PC Portables Ultra' },
-  { id: 'software_digital', label: 'Logiciels & Produits Numériques (Phase 8)' },
-  { id: 'laptop_bags_cases', label: 'Sacs & Housses PC (Phase 9)' },
-  { id: 'desktops', label: 'PC de Bureau & Tours' },
-  { id: 'accessories', label: 'Accessoires & Périphériques' },
-  { id: 'components', label: 'Composants & Pièces' },
-  { id: 'printers', label: 'Imprimantes' }
-];
 
 export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   isOpen,
   onClose,
   productToEdit
 }) => {
-  const { products, addProduct, updateProduct } = useStore();
+  const { products, addProduct, updateProduct, categories } = useStore();
+  const { language: formLanguage } = useLanguage();
+  const catName = (c: { nameFr: string; nameAr: string }) => (formLanguage === 'ar' ? c.nameAr : c.nameFr);
+  const subcategoriesOf = (catId: string) => categories.find(c => c.id === catId)?.subcategories || [];
 
   const [name, setName] = useState(productToEdit?.name || '');
   const [brand, setBrand] = useState<ProductBrand>(productToEdit?.brand || 'ASUS');
   const [category, setCategory] = useState<ProductCategory>(productToEdit?.category || 'gaming');
+  // Subcategory for categories other than software and bags (those keep theirs in their details).
+  const [genericSubcategory, setGenericSubcategory] = useState<string>(productToEdit?.subcategory || '');
   const [sku, setSku] = useState(productToEdit?.sku || '');
   const [barcode, setBarcode] = useState(productToEdit?.barcode || '');
 
@@ -287,6 +282,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setName(productToEdit.name || '');
       setBrand(productToEdit.brand || 'ASUS');
       setCategory(productToEdit.category || 'gaming');
+      setGenericSubcategory(productToEdit.subcategory || '');
       setSku(productToEdit.sku || '');
       setBarcode(productToEdit.barcode || '');
       setPurchasePriceDZD(productToEdit.purchasePriceDZD ?? 0);
@@ -329,6 +325,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setName('');
       setBrand('ASUS');
       setCategory('gaming');
+      setGenericSubcategory('');
       setPurchasePriceDZD(120000);
       setPriceDZD(150000);
       setOriginalPriceDZD(undefined);
@@ -420,6 +417,12 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       name: name.trim(),
       brand,
       category,
+      subcategory:
+        category !== 'software_digital' &&
+        category !== 'laptop_bags_cases' &&
+        subcategoriesOf(category).some(sc => sc.id === genericSubcategory)
+          ? genericSubcategory
+          : undefined,
       purchasePriceDZD: Number(purchasePriceDZD),
       priceDZD: Number(priceDZD),
       originalPriceDZD: originalPriceDZD ? Number(originalPriceDZD) : undefined,
@@ -543,10 +546,25 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                 onChange={(e) => setCategory(e.target.value as ProductCategory)}
                 className="w-full bg-[#050A14] text-white rounded-xl px-3 py-2.5 border border-blue-900/60"
               >
-                {CATEGORIES.map(c => (
-                  <option key={c.id} value={c.id} className="bg-[#091122]">{c.label}</option>
+                {categories.map(c => (
+                  <option key={c.id} value={c.id} className="bg-[#091122]">
+                    {catName(c)}{c.active ? '' : ' (masquée)'}
+                  </option>
                 ))}
               </select>
+              {category !== 'software_digital' && category !== 'laptop_bags_cases' && subcategoriesOf(category).length > 0 && (
+                <select
+                  value={genericSubcategory}
+                  onChange={(e) => setGenericSubcategory(e.target.value)}
+                  className="mt-2 w-full bg-[#050A14] text-white rounded-xl px-3 py-2.5 border border-blue-900/60"
+                  aria-label="Sous-catégorie"
+                >
+                  <option value="" className="bg-[#091122]">— Sous-catégorie —</option>
+                  {subcategoriesOf(category).map(sc => (
+                    <option key={sc.id} value={sc.id} className="bg-[#091122]">{catName(sc)}</option>
+                  ))}
+                </select>
+              )}
             </div>
 
             <div>
@@ -687,11 +705,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     onChange={(e) => setSoftSubcategory(e.target.value as SoftwareSubcategory)}
                     className="w-full bg-[#080F1C] text-white rounded-lg px-3 py-2 border border-blue-900/60 text-xs"
                   >
-                    <option value="operating_systems">Systèmes d'exploitation (Windows...)</option>
-                    <option value="office_productivity">Bureautique (Office 2024, 365...)</option>
-                    <option value="security_antivirus">Sécurité & Antivirus (Kaspersky...)</option>
-                    <option value="engineering_design">Ingénierie & Design (AutoCAD, Adobe...)</option>
-                    <option value="other_digital">Autres produits digitaux</option>
+                    {subcategoriesOf('software_digital').map(sc => (
+                      <option key={sc.id} value={sc.id}>{catName(sc)}</option>
+                    ))}
                   </select>
                 </div>
 
@@ -764,10 +780,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     onChange={(e) => setBagSubcategory(e.target.value as BagSubcategory)}
                     className="w-full bg-[#080F1C] text-white rounded-lg px-3 py-2 border border-blue-900/60 text-xs"
                   >
-                    <option value="backpack">Sac à dos (Backpack)</option>
-                    <option value="shoulder_bag">Sacoche bandoulière</option>
-                    <option value="sleeve">Housse de protection (Sleeve)</option>
-                    <option value="hard_case">Mallette rigide antichoc</option>
+                    {subcategoriesOf('laptop_bags_cases').map(sc => (
+                      <option key={sc.id} value={sc.id}>{catName(sc)}</option>
+                    ))}
                   </select>
                 </div>
 
@@ -1161,9 +1176,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                 >
                   <option value="upsell_group">Accessoires, Sacs & Logiciels (Recommandé)</option>
                   <option value="all">Tous les produits du catalogue</option>
-                  {CATEGORIES.map((c) => (
+                  {categories.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.label}
+                      {catName(c)}
                     </option>
                   ))}
                 </select>
@@ -1212,7 +1227,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                             {item.name}
                           </div>
                           <div className="text-[10px] text-slate-400 font-mono truncate">
-                            {item.brand} • {item.category} • Stock: {item.stock}
+                            {item.brand} • {getCategoryName(item.category, formLanguage)} • Stock: {item.stock}
                           </div>
                         </div>
                       </div>

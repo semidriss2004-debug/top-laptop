@@ -30,12 +30,13 @@ export const Footer: React.FC<FooterProps> = ({
   onSelectCategory 
 }) => {
   const { t, language } = useLanguage();
-  const { settings } = useStore();
+  const { settings, activeCategories } = useStore();
+  const menuCategories = activeCategories.filter((c) => c.showInMenu);
   const { activeTheme } = useTheme();
   const siteConfig = getEffectiveSiteConfig(settings);
 
   return (
-    <footer className="bg-[#050A14] border-t border-blue-900/40 text-slate-400 text-xs">
+    <footer className="bg-[#050A14] border-t border-blue-900/40 text-slate-400 text-xs nf-badge-safe-pad">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-8">
           
@@ -79,38 +80,16 @@ export const Footer: React.FC<FooterProps> = ({
                   {t('catAll')}
                 </button>
               </li>
-              <li>
-                <button
-                  onClick={() => onSelectCategory('gaming')}
-                  className="hover:text-cyan-300 transition-colors cursor-pointer"
-                >
-                  {t('catGaming')}
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => onSelectCategory('professional')}
-                  className="hover:text-cyan-300 transition-colors cursor-pointer"
-                >
-                  {t('catProfessional')}
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => onSelectCategory('software_digital')}
-                  className="hover:text-cyan-300 transition-colors cursor-pointer"
-                >
-                  {language === 'ar' ? 'برامج ورخص رقمية' : 'Logiciels & Licences'}
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => onSelectCategory('laptop_bags_cases')}
-                  className="hover:text-cyan-300 transition-colors cursor-pointer"
-                >
-                  {language === 'ar' ? 'حقائب وحوافظ PC' : 'Sacs & Housses PC'}
-                </button>
-              </li>
+              {menuCategories.map((cat) => (
+                <li key={cat.id}>
+                  <button
+                    onClick={() => onSelectCategory(cat.id)}
+                    className="hover:text-cyan-300 transition-colors cursor-pointer"
+                  >
+                    {language === 'ar' ? cat.nameAr : cat.nameFr}
+                  </button>
+                </li>
+              ))}
               <li>
                 <button
                   onClick={onOpenTracking}

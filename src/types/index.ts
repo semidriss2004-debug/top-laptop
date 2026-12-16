@@ -38,17 +38,39 @@ export interface ThemeSettings {
 // ==========================================
 // CATEGORIES & BRANDS
 // ==========================================
-export type ProductCategory = 
-  | 'laptops' 
-  | 'gaming' 
-  | 'professional' 
-  | 'business' 
-  | 'desktops' 
-  | 'accessories' 
-  | 'components' 
-  | 'printers'
-  | 'software_digital'
-  | 'laptop_bags_cases';
+// Category ids are managed from the admin panel (see CategoryDef). The ten
+// original ids below remain valid and keep their special behaviour.
+export type ProductCategory = string;
+
+export type CategoryIconKey =
+  | 'gamepad' | 'laptop' | 'briefcase' | 'monitor' | 'key' | 'bag' | 'headphones'
+  | 'cpu' | 'printer' | 'mouse' | 'keyboard' | 'cable' | 'tag' | 'sparkles';
+
+export type CategoryAccent = 'cyan' | 'blue' | 'slate' | 'teal' | 'indigo' | 'amber' | 'emerald' | 'purple';
+
+export interface SubcategoryDef {
+  id: string;
+  nameFr: string;
+  nameAr: string;
+}
+
+export interface CategoryDef {
+  id: string;           // permanent slug used in URLs and on products
+  nameFr: string;
+  nameAr: string;
+  /** Optional shorter label for the header menu; cleared when the name is edited. */
+  menuNameFr?: string;
+  menuNameAr?: string;
+  icon: CategoryIconKey;
+  accent: CategoryAccent;
+  active: boolean;      // hidden everywhere in the storefront when false
+  showInMenu: boolean;  // header ribbon, mobile menu and footer links
+  featured: boolean;    // home page department cards
+  taglineFr?: string;   // short line on the home page card
+  taglineAr?: string;
+  order: number;
+  subcategories: SubcategoryDef[];
+}
 
 export type ProductBrand = 
   | 'Apple' 
@@ -71,12 +93,8 @@ export type ProductCondition = 'new' | 'used';
 export type ProductStatus = 'available' | 'out_of_stock' | 'preorder';
 
 // Digital Product & Software Specifics
-export type SoftwareSubcategory = 
-  | 'operating_systems'
-  | 'office_productivity'
-  | 'security_antivirus'
-  | 'engineering_design'
-  | 'other_digital';
+// Subcategory ids come from the category list managed in the admin panel.
+export type SoftwareSubcategory = string;
 
 export interface LicenseKey {
   id: string;
@@ -102,12 +120,7 @@ export interface DigitalProductDetails {
 }
 
 // Laptop Bags & Cases Specifics
-export type BagSubcategory = 
-  | 'backpack'
-  | 'shoulder_bag'
-  | 'sleeve'
-  | 'hard_case'
-  | 'carrying_bag';
+export type BagSubcategory = string;
 
 export type CompatibleLaptopSize = '13"' | '14"' | '15.6"' | '16"' | '17.3"';
 
@@ -158,6 +171,8 @@ export interface Product {
   screenSize?: string;
 
   // Type-specific extensions
+  // Subcategory id (from the category's list) for categories other than software and bags.
+  subcategory?: string;
   // Discontinued products are hidden from listings and search but keep their URL.
   discontinued?: boolean;
   discontinuedAt?: string;

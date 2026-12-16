@@ -57,6 +57,10 @@ function toW3CDate(isoOrDate, fallbackDate) {
   return d.toISOString().slice(0, 10);
 }
 
+// Category ids come from the admin-managed list in the store (visible ones
+// only); the original ten are the fallback when the list is not available.
+let liveCategoryIds = null;
+
 async function fetchLiveProducts() {
   try {
     const controller = new AbortController();
@@ -68,6 +72,12 @@ async function fetchLiveProducts() {
     clearTimeout(timer);
     if (res.ok) {
       const json = await res.json();
+      const cloudCategories = json?.data?.categories?.value;
+      if (Array.isArray(cloudCategories) && cloudCategories.length > 0) {
+        liveCategoryIds = cloudCategories
+          .filter((c) => c && typeof c.id === 'string' && /^[a-z0-9_]{2,40}$/.test(c.id) && c.active !== false)
+          .map((c) => c.id);
+      }
       const cloudProducts = json?.data?.products?.value;
       if (Array.isArray(cloudProducts) && cloudProducts.length > 0) {
         return cloudProducts;
@@ -107,7 +117,8 @@ async function main() {
   }
 
   // Deduplicate by ID, restrict to valid active public products, and guard against duplicate <loc> URLs
-  const validCategorySet = new Set(PUBLIC_CATEGORIES);
+  const categoryIds = liveCategoryIds && liveCategoryIds.length > 0 ? liveCategoryIds : PUBLIC_CATEGORIES;
+  const validCategorySet = new Set(categoryIds);
   const seenIds = new Set();
   const publicProducts = [];
   for (const p of products) {
@@ -116,7 +127,7 @@ async function main() {
     }
     if (seenIds.has(p.id)) continue;
     if (p.category && !validCategorySet.has(p.category)) continue;
-    if (p.status === 'out_of_stock' && Number(p.stock) <= 0) continue;
+    if (p.discontinued === true) continue;
     seenIds.add(p.id);
     publicProducts.push(p);
   }
@@ -138,7 +149,7 @@ async function main() {
   });
 
   // 2. Public Category Pages
-  for (const cat of PUBLIC_CATEGORIES) {
+  for (const cat of categoryIds) {
     pushUniqueUrl({
       loc: `${SITE_ORIGIN}/category/${encodeURIComponent(cat)}`,
       lastmod: today,

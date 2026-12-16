@@ -660,7 +660,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   ];
 
   return (
-    <main className="flex-1 w-full pb-24 md:pb-14">
+    <main className="flex-1 w-full pb-44 md:pb-14">
       {/* Subtle Hero Ambient Glow */}
       <div className="relative overflow-hidden border-b border-blue-900/30 bg-gradient-to-b from-[#081020] via-[#060B15] to-[#050505]">
         <div
@@ -1531,7 +1531,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
       </div>
 
       {/* MOBILE STICKY BOTTOM PURCHASE BAR */}
-      <div className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#070E1C]/95 backdrop-blur-lg border-t border-cyan-500/30 px-3.5 py-2.5 shadow-[0_-10px_30px_rgba(0,0,0,0.7)]">
+      <div className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#070E1C]/95 backdrop-blur-lg border-t border-cyan-500/30 px-3.5 py-2.5 shadow-[0_-10px_30px_rgba(0,0,0,0.7)] nf-badge-safe-pad">
         <div className="flex items-center justify-between gap-3 max-w-lg mx-auto">
           <div className="flex items-center gap-2.5 min-w-0">
             <img

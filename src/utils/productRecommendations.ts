@@ -1,4 +1,5 @@
 import { Language, Product, ProductCategory } from '../types';
+import { getCategoryName } from './categoryRegistry';
 
 const COMPUTER_CATEGORIES = new Set<ProductCategory>([
   'laptops',
@@ -15,20 +16,9 @@ const ACCESSORY_POOL_CATEGORIES = new Set<ProductCategory>([
   'components',
 ]);
 
+/** Category name in the current language, from the admin-managed category list. */
 export function getCategoryLabel(category: ProductCategory, language: Language): string {
-  const labels: Record<ProductCategory, { fr: string; ar: string }> = {
-    laptops: { fr: 'PC Portables', ar: 'أجهزة محمولة' },
-    gaming: { fr: 'Gaming & e-Sport', ar: 'أجهزة الألعاب Gaming' },
-    professional: { fr: 'Créateurs & Pro', ar: 'صناع المحتوى والمحترفين' },
-    business: { fr: 'Bureautique & Pro', ar: 'الأعمال والمكاتب' },
-    desktops: { fr: 'PC de Bureau', ar: 'أجهزة مكتبية' },
-    accessories: { fr: 'Accessoires', ar: 'إكسسوارات وملحقات' },
-    components: { fr: 'Composants', ar: 'مكونات وقطع غيار' },
-    printers: { fr: 'Imprimantes', ar: 'طابعات وماسحات' },
-    software_digital: { fr: 'Logiciels & Licences', ar: 'برامج ورخص أصلية' },
-    laptop_bags_cases: { fr: 'Sacs & Bagagerie PC', ar: 'حقائب وحماية الحاسوب' },
-  };
-  return labels[category]?.[language] || category;
+  return getCategoryName(category, language);
 }
 
 function extractScreenInches(screenSize?: string): number | null {

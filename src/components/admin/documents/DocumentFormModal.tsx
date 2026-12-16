@@ -1187,7 +1187,7 @@ export const DocumentFormModal: React.FC<DocumentFormModalProps> = ({
 
               <div className="p-2.5 rounded-xl bg-[#080F1C] border border-blue-900/40 text-[11px] text-slate-300">
                 <span className="text-slate-400 block">En lettres :</span>
-                <strong className="text-white">{numberToFrenchWordsDZD(totals.totalDZD)}</strong>
+                <strong className="text-white" data-admin-i18n="off">{numberToFrenchWordsDZD(totals.totalDZD)}</strong>
               </div>
             </div>
           </div>
