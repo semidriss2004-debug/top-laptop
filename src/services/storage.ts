@@ -168,18 +168,53 @@ export function setAuthenticatedProductsCache(isAuthed: boolean): void {
   }
 }
 
+// Local copies that hold customer, order, document or staff data. They are only
+// filled while a staff member is signed in, so they are wiped on logout or when
+// the session expires, so the next person on this browser cannot read them.
+const SENSITIVE_LOCAL_KEYS: string[] = [
+  LEGACY_AUTH_KEY_LS,
+  'top_laptop_employees',
+  'top_laptop_activity_logs',
+  'top_laptop_current_employee',
+  'top_laptop_orders_v2',
+  'top_laptop_customers_v1',
+  'top_laptop_commercial_documents_v1',
+  'top_laptop_document_settings_v1',
+  'top_laptop_inventory_movements',
+  'top_laptop_backups',
+];
+const SENSITIVE_IDB_KEYS = [
+  'employees',
+  'activityLogs',
+  'orders',
+  'customers',
+  'commercialDocuments',
+  'documentSettings',
+  'inventoryMovements',
+  'backups',
+];
+
 export function clearSensitiveAdminCache(): void {
+  const productsHeldStaffData = hasAuthenticatedProductsCache();
   try {
-    localStorage.removeItem(LEGACY_AUTH_KEY_LS);
-    localStorage.removeItem(LOCAL_STORAGE_KEY_MAP.employees);
-    localStorage.removeItem(LOCAL_STORAGE_KEY_MAP.activityLogs);
-    localStorage.removeItem('top_laptop_current_employee');
+    for (const key of SENSITIVE_LOCAL_KEYS) {
+      localStorage.removeItem(key);
+    }
+    // Staff product copies include purchase prices and licence keys.
+    if (productsHeldStaffData) {
+      localStorage.removeItem('top_laptop_products_v3');
+      localStorage.removeItem('top_laptop_products_v2');
+    }
     setAuthenticatedProductsCache(false);
   } catch {
     // ignore storage errors
   }
-  idbSet('employees', []).catch(() => {});
-  idbSet('activityLogs', []).catch(() => {});
+  for (const key of SENSITIVE_IDB_KEYS) {
+    idbSet(key, key === 'documentSettings' ? null : []).catch(() => {});
+  }
+  if (productsHeldStaffData) {
+    idbSet('products', null).catch(() => {});
+  }
 }
 
 export function setOnCloudUnauthorized(cb: (() => void) | null): void {

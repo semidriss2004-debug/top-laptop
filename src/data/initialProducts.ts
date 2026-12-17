@@ -410,8 +410,8 @@ export const INITIAL_SETTINGS = {
   contactPhone: DEFAULT_SITE_CONFIG.phone,
   contactEmail: DEFAULT_SITE_CONFIG.email,
   storeAddress: DEFAULT_SITE_CONFIG.address,
-  taxNumberNIF: '001916012345678',
-  tradeRegisterRC: '16/00-9876543B20',
+  taxNumberNIF: '',
+  tradeRegisterRC: '',
   socialLinks: {
     facebook: DEFAULT_SITE_CONFIG.facebook,
     instagram: DEFAULT_SITE_CONFIG.instagram,

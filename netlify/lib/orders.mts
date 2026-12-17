@@ -8,6 +8,7 @@
 // ============================================================================
 
 import { randomInt } from "node:crypto";
+import { normalizeAlgerianPhone } from "./phone.mts";
 
 export const ORDER_CODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 export const ORDER_CODE_RE = /^TL-[A-Z0-9]{6}$/;
@@ -144,8 +145,7 @@ export function buildServerOrder(args: {
   if (!customerName || !customerPhone || !address) {
     return { ok: false, status: 400, code: "INVALID_ORDER", error: "Name, phone and address are required" };
   }
-  const phoneDigits = customerPhone.replace(/[\s\-.()]+/g, "");
-  if (!/^(0|\+213|00213|213)[2-9][0-9]{7,8}$/.test(phoneDigits)) {
+  if (!normalizeAlgerianPhone(customerPhone)) {
     return { ok: false, status: 400, code: "INVALID_ORDER", error: "Invalid phone number" };
   }
 

@@ -12,6 +12,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { orderStatusLabel } from '../utils/orderStatusLabels';
+import { normalizeAlgerianPhone } from '../utils/phone';
 
 interface OrderTrackingModalProps {
   isOpen: boolean;
@@ -38,14 +39,20 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
     const codeClean = searchCode.trim().toUpperCase();
     const phoneClean = phoneSearch.replace(/\s+/g, '');
 
-    const localMatch = orders.find(o => {
-      const matchCode = o.id.toUpperCase() === codeClean;
-      const matchPhone = !phoneClean || o.customerPhone.replace(/\s+/g, '').includes(phoneClean);
-      return matchCode && matchPhone;
-    });
+    // The phone used for the order is required, so a code alone shows nothing.
+    const wantedPhone = normalizeAlgerianPhone(phoneClean);
+    const localMatch = wantedPhone
+      ? orders.find(
+          o => o.id.toUpperCase() === codeClean && normalizeAlgerianPhone(o.customerPhone || '') === wantedPhone
+        )
+      : undefined;
 
     if (localMatch) {
-      setFoundOrder(localMatch);
+      // Same view as the public one: steps only, without staff notes or names.
+      setFoundOrder({
+        ...localMatch,
+        statusHistory: (localMatch.statusHistory || []).map(h => ({ status: h.status, changedAt: h.changedAt, changedBy: '' })),
+      });
       setHasSearched(true);
       return;
     }
@@ -117,9 +124,10 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
             />
             <input
               type="tel"
+              required
               value={phoneSearch}
               onChange={(e) => setPhoneSearch(e.target.value)}
-              placeholder={language === 'ar' ? 'رقم الهاتف (اختياري)' : 'N° de téléphone (optionnel)'}
+              placeholder={language === 'ar' ? 'رقم الهاتف المستعمل في الطلب' : 'N° de téléphone de la commande'}
               className="bg-[#080F1C] text-white text-xs sm:text-sm rounded-xl px-3.5 py-2.5 border border-blue-900/60 focus:border-cyan-400 focus:outline-none font-mono"
             />
           </div>
@@ -139,8 +147,8 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
             <AlertCircle className="w-5 h-5 flex-shrink-0" />
             <span>
               {language === 'ar' 
-                ? 'لم يتم العثور على أي طلبية بهذا الرقم. يرجى التأكد من الرمز المدخل.' 
-                : 'Aucune commande trouvée avec cette référence. Vérifiez votre code (ex: TL-XXXX).'}
+                ? 'لم نجد طلبية بهذا الرمز وهذا الرقم. تأكد من رمز الطلب ومن رقم الهاتف الذي استعملته عند الطلب.'
+                : "Aucune commande trouvée avec ce code et ce numéro. Vérifiez le code (ex: TL-XXXX) et le téléphone utilisé lors de la commande."}
             </span>
           </div>
         )}
@@ -198,7 +206,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
             {/* Timeline Notes */}
             <div className="space-y-2 text-xs">
               <h4 className="font-bold text-slate-400 uppercase tracking-wider text-[11px]">
-                Historique des étapes
+                {language === 'ar' ? 'مراحل الطلب' : 'Historique des étapes'}
               </h4>
               <div className="space-y-1.5">
                 {foundOrder.statusHistory?.map((h, i) => (
@@ -211,7 +219,6 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                           {new Date(h.changedAt).toLocaleString('fr-DZ')}
                         </span>
                       </div>
-                      {h.note && <div className="text-slate-400 text-[11px] mt-0.5">{h.note}</div>}
                     </div>
                   </div>
                 ))}

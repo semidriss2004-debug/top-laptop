@@ -42,6 +42,9 @@ import {
   permanentlyDeleteFromBin,
   restoreOrderFromBin,
 } from "../lib/recycleBin.mts";
+import { checkOrderLimits, recordOrderPlaced, isHoneypotFilled, type LimitStoreLike } from "../lib/orderLimits.mts";
+import { normalizeAlgerianPhone } from "../lib/phone.mts";
+import { findTrackedOrder, publicTrackingView } from "../lib/tracking.mts";
 import { casUpdate, CasConflictError, envelopeValue, type CasCapableStore } from "../lib/cas.mts";
 import {
   buildServerOrder,
@@ -951,7 +954,8 @@ async function handlePlaceOrder(
   store: BlobStoreLike,
   headers: Record<string, string>,
   now: number,
-  env: StoreEnvironment
+  env: StoreEnvironment,
+  limiter: { ip: string; store: BlobStoreLike | null; disabled?: boolean }
 ): Promise<Response> {
   const input =
     body.order && typeof body.order === "object" ? (body.order as Record<string, unknown>) : null;
@@ -966,6 +970,40 @@ async function handlePlaceOrder(
   const auth = await authenticateRequest(req, store, { now, env });
   const principal = auth.authenticated ? auth.principal : null;
   const createdBy = principal ? principal.sanitizedEmployee.name : "Client Web (Checkout)";
+
+  // Public checkout only: block automated and repeated fake orders.
+  const limitPhone = normalizeAlgerianPhone(input.customerPhone);
+  const limitStore = limiter.store as unknown as LimitStoreLike | null;
+  if (!principal && !limiter.disabled) {
+    if (isHoneypotFilled(body) || isHoneypotFilled(input)) {
+      return new Response(JSON.stringify({ ok: false, code: "INVALID_ORDER", error: "Invalid order" }), {
+        status: 400,
+        headers,
+      });
+    }
+    const limit = await checkOrderLimits(limitStore, limiter.ip, limitPhone, now);
+    if (!limit.allowed) {
+      // A retry of an order that already went through is still answered normally.
+      let isRetryOfExisting = false;
+      if (idempotencyKey) {
+        const existing = listValue<Record<string, unknown>>(
+          await store.get("orders", { type: "json", consistency: "strong" })
+        );
+        isRetryOfExisting = Boolean(existing?.some((o) => o && o.idempotencyKey === idempotencyKey));
+      }
+      if (!isRetryOfExisting) {
+        return new Response(
+          JSON.stringify({
+            ok: false,
+            code: "ORDER_RATE_LIMITED",
+            retryAfterSeconds: limit.retryAfterSeconds,
+            error: "Too many orders. Please try again later or contact the shop.",
+          }),
+          { status: 429, headers: { ...headers, "Retry-After": String(limit.retryAfterSeconds) } }
+        );
+      }
+    }
+  }
 
   // Trusted catalogue data. A store that has never saved a key falls back to the
   // same built-in defaults the storefront shows (only ever true on empty previews).
@@ -1031,6 +1069,9 @@ async function handlePlaceOrder(
   if (outcome.kind === "rejected") {
     return new Response(JSON.stringify(outcome.payload), { status: outcome.status, headers });
   }
+  if (outcome.kind === "created" && !principal && !limiter.disabled) {
+    await recordOrderPlaced(limitStore, limiter.ip, limitPhone, now);
+  }
 
   // Stock is never deducted at submission: the order waits for review. Staff with
   // manage_orders may ask to accept it immediately ("Create and Accept").
@@ -1086,6 +1127,8 @@ export interface StoreDataHandlerDeps {
   store?: BlobStoreLike;
   rateLimitStore?: BlobStoreLike | null;
   now?: () => number;
+  /** Tests that place many orders turn the public order limits off. */
+  disableOrderLimits?: boolean;
 }
 
 function resolveScopedRateLimitStore(
@@ -1134,30 +1177,12 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
         const reqUrl = new URL(req.url);
         const trackCode = (reqUrl.searchParams.get("trackOrder") || "").trim().toUpperCase();
         if (trackCode) {
-          const phoneClean = (reqUrl.searchParams.get("phone") || "").replace(/\s+/g, "");
+          const phoneParam = reqUrl.searchParams.get("phone") || "";
           const allOrders = unwrapBlobEnvelope(
             await store.get("orders", { type: "json", consistency: "strong" })
           );
-          const list = Array.isArray(allOrders) ? (allOrders as Record<string, unknown>[]) : [];
-          const match = list.find((o) => {
-            if (!o || typeof o.id !== "string") return false;
-            const matchCode = o.id.toUpperCase() === trackCode;
-            const ordPhone =
-              typeof o.customerPhone === "string" ? o.customerPhone.replace(/\s+/g, "") : "";
-            const matchPhone = !phoneClean || ordPhone.includes(phoneClean);
-            return matchCode && matchPhone;
-          });
-          const safeOrder = match
-            ? {
-                id: match.id,
-                status: match.status,
-                deliveryCompanyName: match.deliveryCompanyName,
-                wilaya: match.wilaya,
-                commune: match.commune,
-                statusHistory: match.statusHistory,
-                createdAt: match.createdAt,
-              }
-            : null;
+          const match = findTrackedOrder(allOrders, trackCode, phoneParam);
+          const safeOrder = match ? publicTrackingView(match) : null;
           return new Response(JSON.stringify({ ok: true, order: safeOrder }), {
             status: 200,
             headers,
@@ -1382,7 +1407,11 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
         // priced and numbered by the server. "appendOrder" is the legacy name
         // still sent by cached older clients; it gets the same treatment.
         if (body && (body.action === "placeOrder" || body.action === "appendOrder")) {
-          return await handlePlaceOrder(req, body, store, headers, getNow(), env);
+          return await handlePlaceOrder(req, body, store, headers, getNow(), env, {
+            ip: extractClientIp(req, context),
+            store: rateLimitStore,
+            disabled: deps?.disableOrderLimits === true,
+          });
         }
 
         // Every other write requires a valid, unexpired Bearer session token

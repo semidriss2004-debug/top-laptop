@@ -20,6 +20,7 @@ import {
   Building2,
   Package
 } from 'lucide-react';
+import { normalizeAlgerianPhone } from '../utils/phone';
 
 interface CheckoutModalProps {
   isOpen: boolean;
@@ -48,6 +49,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [selectedCommuneName, setSelectedCommuneName] = useState<string>('Alger Centre');
   // Free-text commune, used when the customer's commune is not in the list ("Autre").
   const [otherCommuneName, setOtherCommuneName] = useState('');
+  // Hidden anti-spam field: people never see or fill it, automated scripts often do.
+  const [hpValue, setHpValue] = useState('');
   const [address, setAddress] = useState('');
   const [notes, setNotes] = useState('');
   const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethod>('home');
@@ -125,11 +128,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const formatPrice = (price: number) => price.toLocaleString('fr-DZ') + ' ' + t('dzd');
 
   // Validate Algerian phone number (05, 06, 07, landline 02-04, or +213)
-  const validatePhone = (num: string) => {
-    const cleaned = num.replace(/[\s\-\.\(\)]+/g, '');
-    const algeriaRegex = /^(0|\+213|00213|213)[2-9][0-9]{7,8}$/;
-    return algeriaRegex.test(cleaned);
-  };
+  const validatePhone = (num: string) => Boolean(normalizeAlgerianPhone(num));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -156,8 +155,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     if (!validatePhone(customerPhone)) {
       setErrorMsg(
         language === 'ar'
-          ? 'يرجى إدخال رقم هاتف جزائري صالح (مثال: 0555123456 أو 0661123456).'
-          : 'Veuillez saisir un numéro de téléphone algérien valide (ex: 0555 12 34 56 ou 0770 12 34 56).'
+          ? 'يرجى إدخال رقم هاتف جزائري صحيح: 10 أرقام للهاتف النقال (مثال: 0555123456).'
+          : 'Veuillez saisir un numéro algérien valide : 10 chiffres pour un mobile (ex: 0555 12 34 56).'
       );
       return;
     }
@@ -229,7 +228,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         paymentMethod,
         paymentStatus: 'pending',
         notes: notes.trim()
-      }, idempotencyKey, canAcceptOrders && acceptNow);
+      }, idempotencyKey, canAcceptOrders && acceptNow, hpValue);
 
       trackPurchase(newOrder);
       clearCart();
@@ -246,6 +245,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         // Never change a price silently: show the new prices and wait for approval.
         setApprovedQuote(null);
         setPriceReview({ changes: err.priceChanges, quote: err.quote });
+        return;
+      }
+      if (err instanceof OrderSubmissionError && err.code === 'ORDER_RATE_LIMITED') {
+        setErrorMsg(
+          language === 'ar'
+            ? 'تم إرسال عدة طلبات من هذا الجهاز أو بهذا الرقم مؤخرًا. يرجى المحاولة لاحقًا أو التواصل معنا عبر الهاتف أو واتساب.'
+            : 'Plusieurs commandes ont déjà été envoyées récemment depuis cet appareil ou ce numéro. Réessayez plus tard ou contactez-nous par téléphone ou WhatsApp.'
+        );
         return;
       }
       if (err instanceof OrderSubmissionError && err.code === 'PRODUCT_UNAVAILABLE') {
@@ -300,6 +307,20 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-4 sm:p-6 overflow-y-auto space-y-4 text-xs sm:text-sm">
+          {/* Anti-spam trap: hidden from people and screen readers. */}
+          <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px', top: 'auto', width: 1, height: 1, overflow: 'hidden' }}>
+            <label>
+              Website
+              <input
+                type="text"
+                name="website"
+                tabIndex={-1}
+                autoComplete="off"
+                value={hpValue}
+                onChange={(e) => setHpValue(e.target.value)}
+              />
+            </label>
+          </div>
           {errorMsg && (
             <div className="p-3.5 rounded-xl bg-rose-950/60 border border-rose-500/50 text-rose-200 text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 flex-shrink-0 text-rose-400" />

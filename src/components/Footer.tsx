@@ -193,7 +193,9 @@ export const Footer: React.FC<FooterProps> = ({
         {/* Bottom bar */}
         <div className="mt-10 pt-6 border-t border-blue-950/80 flex flex-col sm:flex-row items-center justify-between gap-4 text-slate-500 text-[11px]">
           <div>
-            © 2026 {settings.storeName || 'TOP LAPTOP Algérie'} • RC: {settings.tradeRegisterRC || '16/00-9876543B20'} • NIF: {settings.taxNumberNIF || '001916012345678'}
+            © 2026 {settings.storeName || 'TOP LAPTOP Algérie'}
+            {settings.tradeRegisterRC?.trim() ? ` • RC: ${settings.tradeRegisterRC.trim()}` : ''}
+            {settings.taxNumberNIF?.trim() ? ` • NIF: ${settings.taxNumberNIF.trim()}` : ''}
           </div>
           <div className="flex items-center gap-4">
             <span 
