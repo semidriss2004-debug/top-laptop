@@ -71,6 +71,17 @@ export const Header: React.FC<HeaderProps> = ({
     }
   };
 
+  // Move to the catalog only when a search starts (empty -> first letter),
+  // never on every keystroke: repeated scrolls while typing made the page
+  // jump up and down, above all on phones.
+  const handleSearchChange = (value: string) => {
+    const isStarting = searchQuery.trim() === '' && value.trim() !== '';
+    setSearchQuery(value);
+    if (isStarting && onNavigateToCatalog) {
+      onNavigateToCatalog();
+    }
+  };
+
   const countByCat = (cat: string) =>
     cat === 'all' ? products.length : products.filter((p) => p.category === cat).length;
 
@@ -199,10 +210,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => {
-              setSearchQuery(e.target.value);
-              if (onNavigateToCatalog && e.target.value.trim().length === 1) {
-                onNavigateToCatalog();
-              }
+              handleSearchChange(e.target.value);
             }}
             placeholder={t('searchPlaceholder')}
             className="w-full bg-[#050505]/90 text-sm text-white placeholder-slate-500 rounded-xl ps-10 pe-9 py-2 border border-blue-900/50 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-all shadow-inner"
@@ -268,10 +276,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => {
-              setSearchQuery(e.target.value);
-              if (onNavigateToCatalog && e.target.value.trim().length >= 1) {
-                onNavigateToCatalog();
-              }
+              handleSearchChange(e.target.value);
             }}
             placeholder={t('searchPlaceholder')}
             className="w-full bg-[#050505]/90 text-xs text-white placeholder-slate-500 rounded-xl ps-9 pe-8 py-2 border border-blue-900/50 focus:outline-none focus:border-cyan-400"
