@@ -109,7 +109,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ onProceedToCheckout }) =
                     </div>
 
                     <div className="text-[10px] text-cyan-400 font-mono mt-0.5">
-                      {product.brand}{product.processor ? ` • ${product.processor}` : product.isDigital ? ' • Licence Numérique' : product.category === 'laptop_bags_cases' ? ' • Bagagerie PC' : ''}
+                      {product.brand}{product.processor ? ` • ${product.processor}` : product.isDigital ? (language === 'ar' ? ' • ترخيص رقمي' : ' • Licence Numérique') : product.category === 'laptop_bags_cases' ? (language === 'ar' ? ' • حقائب الحاسوب' : ' • Bagagerie PC') : ''}
                     </div>
                   </div>
 
