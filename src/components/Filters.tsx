@@ -3,6 +3,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useStore } from '../context/StoreContext';
 import { ProductBrand } from '../types';
 import { Filter, RotateCcw, Check, ChevronDown, ChevronUp } from 'lucide-react';
+import { useBackButtonClose } from '../utils/backButton';
 
 interface FiltersProps {
   selectedCategory: string;
@@ -43,6 +44,7 @@ export const Filters: React.FC<FiltersProps> = ({
   const { t, language } = useLanguage();
   const { catalogProducts: products } = useStore();
   const [mobileOpen, setMobileOpen] = useState(false);
+  useBackButtonClose(mobileOpen, () => setMobileOpen(false));
 
   const { activeCategories } = useStore();
   const categories = [

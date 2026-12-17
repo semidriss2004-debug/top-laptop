@@ -31,6 +31,9 @@ import {
   Phone,
   MessageCircle
 } from 'lucide-react';
+import { useBackButtonClose } from '../utils/backButton';
+import { isPlainLeftClick } from '../utils/linkClick';
+import { buildCategoryUrl } from '../utils/productRouting';
 
 interface HeaderProps {
   onOpenAdmin: () => void;
@@ -69,6 +72,7 @@ export const Header: React.FC<HeaderProps> = ({
   const { catalogProducts: products, settings, activeCategories } = useStore();
   const menuCategories = activeCategories.filter((c) => c.showInMenu);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  useBackButtonClose(mobileMenuOpen, () => setMobileMenuOpen(false));
 
   const siteConfig = getEffectiveSiteConfig(settings);
   const displayPhone = siteConfig.phone;
@@ -438,8 +442,13 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Category Quick Ribbon (Swipeable on Mobile & Desktop) */}
       <div className="bg-[#050B16] border-t border-blue-950/70 px-3 sm:px-6 py-2 block">
         <div className="max-w-7xl mx-auto flex items-center gap-1.5 sm:gap-2 overflow-x-auto text-xs font-medium no-scrollbar whitespace-nowrap">
-          <button
-            onClick={() => handlePickCategory('all', 'all')}
+          <a
+            href={buildCategoryUrl('all')}
+            onClick={(e) => {
+              if (!isPlainLeftClick(e)) return;
+              e.preventDefault();
+              handlePickCategory('all', 'all');
+            }}
             className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer ${
               selectedCategory === 'all' && selectedCondition === 'all'
                 ? 'bg-blue-600 text-white font-bold shadow-sm'
@@ -449,14 +458,19 @@ export const Header: React.FC<HeaderProps> = ({
             <Sparkles className="w-3.5 h-3.5" />
             <span>{t('catAll')}</span>
             <span className="text-[10px] opacity-80 font-mono">({countByCat('all')})</span>
-          </button>
+          </a>
 
           {menuCategories.map((cat) => {
             const acc = accentOf(cat.accent);
             return (
-              <button
+              <a
                 key={cat.id}
-                onClick={() => handlePickCategory(cat.id)}
+                href={buildCategoryUrl(cat.id)}
+                onClick={(e) => {
+                  if (!isPlainLeftClick(e)) return;
+                  e.preventDefault();
+                  handlePickCategory(cat.id);
+                }}
                 className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer ${
                   selectedCategory === cat.id
                     ? `${acc.selected} text-white font-bold shadow-sm`
@@ -465,7 +479,7 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 <CategoryIcon icon={cat.icon} className={`w-3.5 h-3.5 ${acc.icon}`} />
                 <span>{language === 'ar' ? cat.menuNameAr || cat.nameAr : cat.menuNameFr || cat.nameFr}</span>
-              </button>
+              </a>
             );
           })}
 
@@ -492,20 +506,30 @@ export const Header: React.FC<HeaderProps> = ({
       {mobileMenuOpen && (
         <div className="md:hidden bg-[#080F1C] border-b border-blue-900/60 p-4 space-y-3">
           <div className="grid grid-cols-2 gap-2 text-xs font-semibold">
-            <button
-              onClick={() => handlePickCategory('all', 'all')}
+            <a
+              href={buildCategoryUrl('all')}
+              onClick={(e) => {
+                if (!isPlainLeftClick(e)) return;
+                e.preventDefault();
+                handlePickCategory('all', 'all');
+              }}
               className="p-2.5 rounded-xl bg-blue-950/40 text-slate-200 text-start border border-blue-900/30"
             >
               {t('catAll')} ({countByCat('all')})
-            </button>
+            </a>
             {menuCategories.map((cat) => (
-              <button
+              <a
                 key={cat.id}
-                onClick={() => handlePickCategory(cat.id)}
+                href={buildCategoryUrl(cat.id)}
+                onClick={(e) => {
+                  if (!isPlainLeftClick(e)) return;
+                  e.preventDefault();
+                  handlePickCategory(cat.id);
+                }}
                 className={`p-2.5 rounded-xl bg-blue-950/40 ${accentOf(cat.accent).menuText} text-start border border-blue-900/30`}
               >
                 {language === 'ar' ? cat.menuNameAr || cat.nameAr : cat.menuNameFr || cat.nameFr}
-              </button>
+              </a>
             ))}
             <button
               onClick={() => {

@@ -15,6 +15,8 @@ import {
   ShieldCheck, 
   MessageCircle 
 } from 'lucide-react';
+import { isPlainLeftClick } from '../utils/linkClick';
+import { buildCategoryUrl } from '../utils/productRouting';
 
 interface FooterProps {
   onOpenAdmin: () => void;
@@ -73,21 +75,31 @@ export const Footer: React.FC<FooterProps> = ({
             </h4>
             <ul className="space-y-2">
               <li>
-                <button
-                  onClick={() => onSelectCategory('all')}
+                <a
+                  href={buildCategoryUrl('all')}
+                  onClick={(e) => {
+                    if (!isPlainLeftClick(e)) return;
+                    e.preventDefault();
+                    onSelectCategory('all');
+                  }}
                   className="hover:text-cyan-300 transition-colors cursor-pointer"
                 >
                   {t('catAll')}
-                </button>
+                </a>
               </li>
               {menuCategories.map((cat) => (
                 <li key={cat.id}>
-                  <button
-                    onClick={() => onSelectCategory(cat.id)}
+                  <a
+                    href={buildCategoryUrl(cat.id)}
+                    onClick={(e) => {
+                      if (!isPlainLeftClick(e)) return;
+                      e.preventDefault();
+                      onSelectCategory(cat.id);
+                    }}
                     className="hover:text-cyan-300 transition-colors cursor-pointer"
                   >
                     {language === 'ar' ? cat.nameAr : cat.nameFr}
-                  </button>
+                  </a>
                 </li>
               ))}
               <li>

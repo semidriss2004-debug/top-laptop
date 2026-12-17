@@ -27,6 +27,10 @@ interface CheckoutModalProps {
   onOrderSuccess: (order: Order) => void;
 }
 
+
+/** Value of the "other commune" choice, followed by a free-text field. */
+const OTHER_COMMUNE_VALUE = '__other_commune__';
+
 export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   isOpen,
   onClose,
@@ -42,6 +46,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [customerPhone, setCustomerPhone] = useState('');
   const [selectedWilayaCode, setSelectedWilayaCode] = useState<number>(16); // Default 16 - Alger
   const [selectedCommuneName, setSelectedCommuneName] = useState<string>('Alger Centre');
+  // Free-text commune, used when the customer's commune is not in the list ("Autre").
+  const [otherCommuneName, setOtherCommuneName] = useState('');
   const [address, setAddress] = useState('');
   const [notes, setNotes] = useState('');
   const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethod>('home');
@@ -156,6 +162,15 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       return;
     }
 
+    if (selectedCommuneName === OTHER_COMMUNE_VALUE && !otherCommuneName.trim()) {
+      setErrorMsg(
+        language === 'ar'
+          ? 'يرجى كتابة اسم البلدية.'
+          : 'Veuillez saisir le nom de votre commune.'
+      );
+      return;
+    }
+
     if (!address.trim()) {
       setErrorMsg(
         language === 'ar'
@@ -182,10 +197,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         isDigital: item.product.isDigital
       }));
 
-      const chosenCommune = currentCommunes.find(c => c.nameFr === selectedCommuneName) || {
-        nameFr: selectedCommuneName || 'Centre',
-        nameAr: selectedCommuneName || 'المركز'
-      };
+      const typedCommune = otherCommuneName.trim();
+      const chosenCommune =
+        selectedCommuneName === OTHER_COMMUNE_VALUE
+          ? { nameFr: typedCommune, nameAr: typedCommune }
+          : currentCommunes.find(c => c.nameFr === selectedCommuneName) || {
+              nameFr: selectedCommuneName || 'Centre',
+              nameAr: selectedCommuneName || 'المركز'
+            };
 
       const newOrder = await createOrder({
         customerName: customerName.trim(),
@@ -416,6 +435,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       {language === 'ar' ? c.nameAr : c.nameFr}
                     </option>
                   ))}
+                  <option value={OTHER_COMMUNE_VALUE} className="bg-[#080F1C] text-white">
+                    {language === 'ar' ? 'بلدية أخرى (اكتبها)' : 'Autre commune (à saisir)'}
+                  </option>
                 </select>
               ) : (
                 <input
@@ -425,6 +447,18 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   onChange={(e) => setSelectedCommuneName(e.target.value)}
                   placeholder={language === 'ar' ? 'اسم البلدية...' : 'Nom de votre commune...'}
                   className="w-full bg-[#050A14] text-white text-xs sm:text-sm rounded-xl px-3.5 py-2.5 border border-blue-900/60 focus:border-cyan-400 focus:outline-none"
+                />
+              )}
+              {currentCommunes.length > 0 && selectedCommuneName === OTHER_COMMUNE_VALUE && (
+                <input
+                  type="text"
+                  required
+                  maxLength={120}
+                  autoFocus
+                  value={otherCommuneName}
+                  onChange={(e) => setOtherCommuneName(e.target.value)}
+                  placeholder={language === 'ar' ? 'اكتب اسم بلديتك...' : 'Saisissez le nom de votre commune...'}
+                  className="mt-2 w-full bg-[#050A14] text-white text-xs sm:text-sm rounded-xl px-3.5 py-2.5 border border-cyan-500/60 focus:border-cyan-400 focus:outline-none"
                 />
               )}
             </div>

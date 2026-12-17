@@ -11,6 +11,7 @@ import {
   Clock, 
   AlertCircle
 } from 'lucide-react';
+import { orderStatusLabel } from '../utils/orderStatusLabels';
 
 interface OrderTrackingModalProps {
   isOpen: boolean;
@@ -111,14 +112,14 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
               required
               value={searchCode}
               onChange={(e) => setSearchCode(e.target.value)}
-              placeholder="Code commande (ex: TL-8941)"
+              placeholder={language === 'ar' ? 'رمز الطلب (مثال: TL-8941)' : 'Code commande (ex: TL-8941)'}
               className="bg-[#080F1C] text-white text-xs sm:text-sm rounded-xl px-3.5 py-2.5 border border-blue-900/60 focus:border-cyan-400 focus:outline-none font-mono"
             />
             <input
               type="tel"
               value={phoneSearch}
               onChange={(e) => setPhoneSearch(e.target.value)}
-              placeholder="N° de téléphone (optionnel)"
+              placeholder={language === 'ar' ? 'رقم الهاتف (اختياري)' : 'N° de téléphone (optionnel)'}
               className="bg-[#080F1C] text-white text-xs sm:text-sm rounded-xl px-3.5 py-2.5 border border-blue-900/60 focus:border-cyan-400 focus:outline-none font-mono"
             />
           </div>
@@ -149,19 +150,19 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
             {/* Status Summary */}
             <div className="bg-[#050A14] p-4 rounded-2xl border border-blue-900/40 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs text-slate-400">Statut actuel :</span>
+                <span className="text-xs text-slate-400">{language === 'ar' ? 'الحالة الحالية:' : 'Statut actuel :'}</span>
                 <span className="px-3 py-1 rounded-full text-xs font-black uppercase bg-blue-600/30 text-cyan-300 border border-cyan-400/50">
-                  {foundOrder.status}
+                  {orderStatusLabel(foundOrder.status, language)}
                 </span>
               </div>
               <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-400">Transporteur :</span>
+                <span className="text-slate-400">{language === 'ar' ? 'شركة التوصيل:' : 'Transporteur :'}</span>
                 <span className="font-bold text-white">{foundOrder.deliveryCompanyName || 'Yalidine Express'}</span>
               </div>
               <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-400">Destination :</span>
+                <span className="text-slate-400">{language === 'ar' ? 'الوجهة:' : 'Destination :'}</span>
                 <span className="font-bold text-cyan-300">
-                  {foundOrder.wilaya.nameFr} ({foundOrder.commune.nameFr})
+                  {language === 'ar' ? foundOrder.wilaya.nameAr || foundOrder.wilaya.nameFr : foundOrder.wilaya.nameFr} ({language === 'ar' ? foundOrder.commune.nameAr || foundOrder.commune.nameFr : foundOrder.commune.nameFr})
                 </span>
               </div>
             </div>
@@ -205,7 +206,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                     <Clock className="w-3.5 h-3.5 text-cyan-400 flex-shrink-0 mt-0.5" />
                     <div className="flex-1">
                       <div className="flex justify-between items-baseline">
-                        <span className="font-bold text-white capitalize">{h.status}</span>
+                        <span className="font-bold text-white">{orderStatusLabel(h.status, language)}</span>
                         <span className="text-[10px] text-slate-400 font-mono">
                           {new Date(h.changedAt).toLocaleString('fr-DZ')}
                         </span>

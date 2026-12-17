@@ -102,7 +102,7 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({ 
             <div className="flex items-center justify-between pb-2 border-b border-blue-900/30">
               <span className="flex items-center gap-1.5 text-slate-400">
                 <User className="w-3.5 h-3.5 text-cyan-400" />
-                <span>Client</span>
+                <span>{language === 'ar' ? 'الزبون' : 'Client'}</span>
               </span>
               <span className="font-bold text-white">{order.customerName}</span>
             </div>
@@ -110,7 +110,7 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({ 
             <div className="flex items-center justify-between pb-2 border-b border-blue-900/30">
               <span className="flex items-center gap-1.5 text-slate-400">
                 <Phone className="w-3.5 h-3.5 text-cyan-400" />
-                <span>Téléphone</span>
+                <span>{language === 'ar' ? 'الهاتف' : 'Téléphone'}</span>
               </span>
               <span className="font-bold font-mono text-white">{order.customerPhone}</span>
             </div>
@@ -118,10 +118,10 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({ 
             <div className="flex items-center justify-between pb-2 border-b border-blue-900/30">
               <span className="flex items-center gap-1.5 text-slate-400">
                 <MapPin className="w-3.5 h-3.5 text-blue-400" />
-                <span>Destination</span>
+                <span>{language === 'ar' ? 'الوجهة' : 'Destination'}</span>
               </span>
               <span className="font-bold text-white text-end">
-                {language === 'ar' ? order.wilaya.nameAr : order.wilaya.nameFr} — {order.commune?.nameFr} ({order.address})
+                {language === 'ar' ? order.wilaya.nameAr : order.wilaya.nameFr} — {language === 'ar' ? order.commune?.nameAr || order.commune?.nameFr : order.commune?.nameFr} ({order.address})
               </span>
             </div>
 
@@ -142,7 +142,7 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({ 
                     {item.assignedLicenseKey && (
                       <div className="bg-indigo-950/50 border border-indigo-500/40 rounded-lg p-2 text-[11px] font-mono text-indigo-200 flex items-center gap-1.5">
                         <Key className="w-3.5 h-3.5 text-indigo-400 flex-shrink-0" />
-                        <span>Clé de licence : <strong>{item.assignedLicenseKey}</strong></span>
+                        <span>{language === 'ar' ? 'مفتاح الترخيص:' : 'Clé de licence :'} <strong>{item.assignedLicenseKey}</strong></span>
                       </div>
                     )}
                   </div>
@@ -175,7 +175,7 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({ 
               className="px-4 py-2.5 rounded-xl bg-blue-950/60 hover:bg-blue-900/50 text-slate-300 hover:text-white border border-blue-900/40 text-xs font-semibold flex items-center gap-1.5 transition-all"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>Imprimer le reçu</span>
+              <span>{language === 'ar' ? 'طباعة الإيصال' : 'Imprimer le reçu'}</span>
             </button>
 
             <button

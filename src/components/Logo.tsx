@@ -34,8 +34,8 @@ export const Logo: React.FC<LogoProps> = ({ className = '', showText = true, siz
       </div>
 
       {showText && (
-        <div className="flex flex-col tracking-tight">
-          <div className={`font-black font-sans leading-none flex items-center gap-1.5 ${textSizes[size]}`}>
+        <div className="flex flex-col tracking-tight" dir="ltr">
+          <div dir="ltr" className={`font-black font-sans leading-none flex items-center gap-1.5 ${textSizes[size]}`}>
             <span className="text-white">TOP</span>
             <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-cyan-300 to-blue-500">
               LAPTOP
