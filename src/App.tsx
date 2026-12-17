@@ -31,6 +31,7 @@ import {
 } from './utils/productRouting';
 import { getCategoryLabel } from './utils/productRecommendations';
 import { updateSeoMetadata } from './utils/seo';
+import { buildSearchIndex, matchesKeywords, splitSearchKeywords } from './utils/searchSuggestions';
 import {
   Laptop,
   Frown,
@@ -193,7 +194,7 @@ const StorefrontContent: React.FC = () => {
       // If user landed directly on /category/:cat, smoothly scroll to catalog view
       if (getCategoryParamFromLocation()) {
         setTimeout(() => {
-          catalogRef.current?.scrollIntoView({ behavior: 'smooth' });
+          scrollCatalogIntoView();
         }, 120);
       }
       isFirstRenderRef.current = false;
@@ -203,6 +204,17 @@ const StorefrontContent: React.FC = () => {
   }, [selectedCategory, selectedCondition, isTrackingOpen, isAdminViewOpen, routeProductParam]);
 
   const catalogRef = useRef<HTMLDivElement>(null);
+
+  // Scroll so the catalog starts just under the sticky header (scrollIntoView
+  // would put its title behind the header).
+  const scrollCatalogIntoView = () => {
+    const catalog = catalogRef.current;
+    if (!catalog) return;
+    const header = document.querySelector('header');
+    const headerHeight = header ? header.getBoundingClientRect().height : 0;
+    const top = catalog.getBoundingClientRect().top + window.scrollY - headerHeight;
+    window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  };
 
   const handleOpenProductPage = (product: Product) => {
     pushProductRoute(product, products);
@@ -218,11 +230,11 @@ const StorefrontContent: React.FC = () => {
     if (getProductParamFromLocation()) {
       pushCategoryRoute(selectedCategory);
       setTimeout(() => {
-        catalogRef.current?.scrollIntoView({ behavior: 'smooth' });
+        scrollCatalogIntoView();
       }, 60);
       return;
     }
-    catalogRef.current?.scrollIntoView({ behavior: 'smooth' });
+    scrollCatalogIntoView();
   };
 
   const handleResetFilters = () => {
@@ -236,53 +248,21 @@ const StorefrontContent: React.FC = () => {
     setSortBy('default');
   };
 
+  // Searchable text of each product (names, specs, category names and everyday words)
+  const searchIndex = useMemo(
+    () => buildSearchIndex(catalogProducts, activeCategories),
+    [catalogProducts, activeCategories]
+  );
+
   // Filtered & Sorted Products
   const filteredProducts = useMemo(() => {
-    const normalizeText = (txt: string) =>
-      txt
-        .toLowerCase()
-        .replace(/[أإآ]/g, 'ا')
-        .replace(/ة/g, 'ه')
-        .replace(/ى/g, 'ي')
-        .replace(/[\u064B-\u065F]/g, '');
-
-    const keywords = normalizeText(searchQuery)
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean);
+    // Same matching as the suggestions under the search box (see utils/searchSuggestions).
+    const keywords = splitSearchKeywords(searchQuery);
 
     const matched = catalogProducts.filter(product => {
       let matchesSearch = true;
       if (keywords.length > 0) {
-        const searchablePool = normalizeText(
-          [
-            product.name,
-            product.brand,
-            product.category,
-            product.sku,
-            product.barcode,
-            product.description?.fr,
-            product.description?.ar,
-            product.processor,
-            product.ram,
-            product.storage,
-            product.gpu,
-            product.screenSize,
-            product.digitalDetails?.subcategory,
-            product.digitalDetails?.licenseType,
-            product.digitalDetails?.duration,
-            product.digitalDetails?.activationInstructions?.fr,
-            product.digitalDetails?.activationInstructions?.ar,
-            product.bagDetails?.subcategory,
-            product.bagDetails?.material,
-            product.bagDetails?.color,
-            product.bagDetails?.compatibleSizes?.join(' ')
-          ]
-            .filter(Boolean)
-            .join(' ')
-        );
-
-        matchesSearch = keywords.every(kw => searchablePool.includes(kw));
+        matchesSearch = matchesKeywords(searchIndex.get(product.id) || '', keywords);
       }
 
       const matchesCategory = selectedCategory === 'all' || product.category === selectedCategory;
@@ -316,6 +296,8 @@ const StorefrontContent: React.FC = () => {
     return sorted;
   }, [
     products,
+    catalogProducts,
+    searchIndex,
     searchQuery,
     selectedCategory,
     selectedBrand,
@@ -408,6 +390,8 @@ const StorefrontContent: React.FC = () => {
         setSelectedCondition={setSelectedCondition}
         onNavigateToCatalog={scrollToCatalog}
         onGoHome={handleGoHome}
+        onSelectProduct={handleOpenProductPage}
+        searchIndex={searchIndex}
       />
 
       {routeProductParam ? (
@@ -419,7 +403,7 @@ const StorefrontContent: React.FC = () => {
               setSelectedCategoryState(cat);
               pushCategoryRoute(cat);
               setTimeout(() => {
-                catalogRef.current?.scrollIntoView({ behavior: 'smooth' });
+                scrollCatalogIntoView();
               }, 60);
             }}
             onSelectProduct={handleOpenProductPage}
@@ -516,7 +500,7 @@ const StorefrontContent: React.FC = () => {
           </section>
 
           {/* Main Catalog View */}
-          <section ref={catalogRef} className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8">
+          <section ref={catalogRef} className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 min-h-screen">
             {/* Catalog Header & Sorting Toolbar */}
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-blue-900/30">
               <div>
