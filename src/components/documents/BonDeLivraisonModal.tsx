@@ -134,9 +134,14 @@ export const BonDeLivraisonModal: React.FC<BonDeLivraisonModalProps> = ({
                 <div>📍 {settings.storeAddress}</div>
                 <div>📞 Tél: {settings.contactPhone} | WhatsApp: {settings.whatsappNumber}</div>
                 <div>✉️ Email: {settings.contactEmail}</div>
-                <div className="text-[10px] font-mono text-slate-500">
-                  RC: {settings.tradeRegisterRC || '16/00-9876543B20'} | NIF: {settings.taxNumberNIF || '001916012345678'}
-                </div>
+                {(settings.tradeRegisterRC?.trim() || settings.taxNumberNIF?.trim()) && (
+                  <div className="text-[10px] font-mono text-slate-500">
+                    {[
+                      settings.tradeRegisterRC?.trim() ? `RC: ${settings.tradeRegisterRC.trim()}` : '',
+                      settings.taxNumberNIF?.trim() ? `NIF: ${settings.taxNumberNIF.trim()}` : '',
+                    ].filter(Boolean).join(' | ')}
+                  </div>
+                )}
               </div>
             </div>
 

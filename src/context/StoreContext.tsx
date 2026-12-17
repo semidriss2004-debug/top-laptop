@@ -175,7 +175,7 @@ interface StoreContextType {
   ) => Promise<{ ok: boolean; error?: string }>;
   
   // Orders & Shipping
-  createOrder: (orderData: Omit<Order, 'id' | 'createdAt' | 'status' | 'statusHistory' | 'bonDeLivraisonRef' | 'totalPurchaseCostDZD' | 'netProfitDZD'>, idempotencyKey?: string, acceptNow?: boolean) => Promise<Order>;
+  createOrder: (orderData: Omit<Order, 'id' | 'createdAt' | 'status' | 'statusHistory' | 'bonDeLivraisonRef' | 'totalPurchaseCostDZD' | 'netProfitDZD'>, idempotencyKey?: string, acceptNow?: boolean, honeypot?: string) => Promise<Order>;
   updateOrderStatus: (orderId: string, status: OrderStatus, note?: string) => Promise<{ ok: boolean; error?: string; code?: string }>;
   /** Product categories (admin-managed). */
   categories: CategoryDef[];
@@ -696,6 +696,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setCurrentEmployee(null);
       setEmployees([]);
       clearSensitiveAdminCache();
+      clearStaffDataFromMemory();
     });
     return () => setOnCloudUnauthorized(null);
   }, []);
@@ -771,6 +772,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return updated;
   };
 
+  // Empties the staff-only data held in memory, so nothing of the last staff
+  // session stays on screen after logout or when the session expires.
+  const clearStaffDataFromMemory = () => {
+    setOrders([]);
+    setCustomers([]);
+    setCommercialDocuments([]);
+    setInventoryMovements([]);
+    setActivityLogs([]);
+    setBackups([]);
+    setDocumentSettings(createDefaultDocumentSettings(INITIAL_SETTINGS));
+  };
+
   const logoutEmployee = () => {
     if (currentEmployee) {
       logActivity('LOGOUT', `Déconnexion de l'employé ${currentEmployee.name}`);
@@ -779,6 +792,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCurrentEmployee(null);
     setEmployees([]);
     clearCloudSession(false);
+    clearStaffDataFromMemory();
     refreshFromCloud().catch(() => {});
   };
 
@@ -928,7 +942,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const createOrder = async (
     orderData: Omit<Order, 'id' | 'createdAt' | 'status' | 'statusHistory' | 'bonDeLivraisonRef' | 'totalPurchaseCostDZD' | 'netProfitDZD'>,
     idempotencyKey: string = newOrderIdempotencyKey(),
-    acceptNow = false
+    acceptNow = false,
+    honeypot = ''
   ): Promise<Order> => {
     const orderInput = {
       customerName: orderData.customerName,
@@ -947,7 +962,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         priceDZD: item.priceDZD
       })),
       deliveryFeeDZD: orderData.deliveryFeeDZD,
-      totalDZD: orderData.totalDZD
+      totalDZD: orderData.totalDZD,
+      // Hidden anti-spam field: always empty for real customers.
+      hp: honeypot
     };
 
     const { order: savedOrder, orders: syncedOrders } = await placeOrderOnServer<Order>(

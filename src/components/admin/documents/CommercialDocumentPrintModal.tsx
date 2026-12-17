@@ -219,9 +219,15 @@ export const CommercialDocumentPrintModal: React.FC<CommercialDocumentPrintModal
                 <div>
                   {isRtl ? 'الهاتف:' : 'Tél:'} <span dir="ltr" className="font-mono">{documentSettings.phone}</span> | Email: {documentSettings.email}
                 </div>
-                {(doc.type === 'facture' || doc.type === 'proforma') && (
+                {(doc.type === 'facture' || doc.type === 'proforma') &&
+                  [documentSettings.rc, documentSettings.nif, documentSettings.nis, documentSettings.ai].some((v) => v?.trim()) && (
                   <div className="text-[10px] font-mono text-slate-500">
-                    RC: {documentSettings.rc} | NIF: {documentSettings.nif} | NIS: {documentSettings.nis} | AI: {documentSettings.ai}
+                    {[
+                      documentSettings.rc?.trim() ? `RC: ${documentSettings.rc.trim()}` : '',
+                      documentSettings.nif?.trim() ? `NIF: ${documentSettings.nif.trim()}` : '',
+                      documentSettings.nis?.trim() ? `NIS: ${documentSettings.nis.trim()}` : '',
+                      documentSettings.ai?.trim() ? `AI: ${documentSettings.ai.trim()}` : '',
+                    ].filter(Boolean).join(' | ')}
                   </div>
                 )}
               </div>
@@ -381,14 +387,18 @@ export const CommercialDocumentPrintModal: React.FC<CommercialDocumentPrintModal
                       <span className="font-semibold text-slate-900">{doc.paymentTerms}</span>
                     </div>
                   )}
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">{isRtl ? 'البنك:' : 'Banque :'}</span>
-                    <span className="font-semibold">{documentSettings.bankName}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">RIB :</span>
-                    <span className="font-mono text-[11px] font-bold" dir="ltr">{documentSettings.rib}</span>
-                  </div>
+                  {documentSettings.bankName?.trim() && (
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">{isRtl ? 'البنك:' : 'Banque :'}</span>
+                      <span className="font-semibold">{documentSettings.bankName}</span>
+                    </div>
+                  )}
+                  {documentSettings.rib?.trim() && (
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">RIB :</span>
+                      <span className="font-mono text-[11px] font-bold" dir="ltr">{documentSettings.rib}</span>
+                    </div>
+                  )}
                   {doc.sourceDocumentNumber && (
                     <div className="flex justify-between">
                       <span className="text-slate-500">{isRtl ? 'محولة من:' : 'Issu de :'}</span>

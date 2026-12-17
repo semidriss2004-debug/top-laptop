@@ -60,7 +60,7 @@ function orderInput(overrides: Record<string, unknown> = {}) {
 }
 
 function handlerFor(store: CasMemStore) {
-  return createStoreDataHandler({ store: store as any, rateLimitStore: new CasMemStore() as any });
+  return createStoreDataHandler({ store: store as any, rateLimitStore: new CasMemStore() as any, disableOrderLimits: true });
 }
 
 test.beforeEach(setupTestEnv);
