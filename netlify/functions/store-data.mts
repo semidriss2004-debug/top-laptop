@@ -32,6 +32,11 @@ import { handleEmployeeAction } from "../lib/employees.mts";
 import { handleFinanceAction } from "../lib/finance.mts";
 import { validateCategories } from "../lib/categories.mts";
 import {
+  keepSuperAdminOnlyFields,
+  SUPER_ADMIN_ONLY_DOCUMENT_FIELDS,
+  SUPER_ADMIN_ONLY_STORE_SETTINGS_FIELDS,
+} from "../lib/protectedFields.mts";
+import {
   deleteOrderToBin,
   listRecycleBin,
   permanentlyDeleteFromBin,
@@ -517,7 +522,19 @@ async function authorizeAndReconcileWrite(
           error: "Forbidden: document settings permission required",
         };
       }
-      return { ok: true, value: incomingValue };
+      // RC, NIF, NIS, AI, bank and RIB: Super Admin only (others keep the stored copy).
+      const existingDocSettings = unwrapBlobEnvelope(
+        await store.get("documentSettings", { type: "json", consistency: "strong" })
+      );
+      return {
+        ok: true,
+        value: keepSuperAdminOnlyFields(
+          existingDocSettings,
+          incomingValue,
+          SUPER_ADMIN_ONLY_DOCUMENT_FIELDS,
+          p.isSuperAdmin
+        ),
+      };
     }
 
     case "customers": {
@@ -546,6 +563,21 @@ async function authorizeAndReconcileWrite(
     case "themeSettings": {
       if (!p.isSuperAdmin && !perms.has("manage_settings")) {
         return { ok: false, status: 403, error: "Forbidden: manage_settings permission required" };
+      }
+      if (key === "settings") {
+        // Footer RC and NIF: Super Admin only (others keep the stored copy).
+        const existingSettings = unwrapBlobEnvelope(
+          await store.get("settings", { type: "json", consistency: "strong" })
+        );
+        return {
+          ok: true,
+          value: keepSuperAdminOnlyFields(
+            existingSettings,
+            incomingValue,
+            SUPER_ADMIN_ONLY_STORE_SETTINGS_FIELDS,
+            p.isSuperAdmin
+          ),
+        };
       }
       return { ok: true, value: incomingValue };
     }
