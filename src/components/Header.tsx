@@ -86,6 +86,17 @@ export const Header: React.FC<HeaderProps> = ({
     }
   };
 
+  // Move to the catalog only when a search starts (empty -> first letter),
+  // never on every keystroke: repeated scrolls while typing made the page
+  // jump up and down, above all on phones.
+  const handleSearchChange = (value: string) => {
+    const isStarting = searchQuery.trim() === '' && value.trim() !== '';
+    setSearchQuery(value);
+    if (isStarting && onNavigateToCatalog) {
+      onNavigateToCatalog();
+    }
+  };
+
   // ---- Search suggestions (shown after 2 letters, like a browser's address bar) ----
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -332,12 +343,9 @@ export const Header: React.FC<HeaderProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => {
-              setSearchQuery(e.target.value);
+              handleSearchChange(e.target.value);
               setSuggestOpen(true);
               setActiveIndex(-1);
-              if (onNavigateToCatalog && e.target.value.trim().length === 1) {
-                onNavigateToCatalog();
-              }
             }}
             {...searchInputHandlers}
             {...comboboxProps('search-suggestions-desktop')}
@@ -406,12 +414,9 @@ export const Header: React.FC<HeaderProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => {
-              setSearchQuery(e.target.value);
+              handleSearchChange(e.target.value);
               setSuggestOpen(true);
               setActiveIndex(-1);
-              if (onNavigateToCatalog && e.target.value.trim().length >= 1) {
-                onNavigateToCatalog();
-              }
             }}
             {...searchInputHandlers}
             {...comboboxProps('search-suggestions-mobile')}
