@@ -20,6 +20,8 @@ import {
   ChevronRight,
   ShoppingBag
 } from 'lucide-react';
+import { hasRealDiscount } from '../utils/pricing';
+import { durationLabel, licenseTypeLabel } from '../utils/digitalLabels';
 
 interface HeroProps {
   onScrollToCatalog: () => void;
@@ -192,9 +194,9 @@ export const Hero: React.FC<HeroProps> = ({
                       </span>
                     </div>
                     <div className="text-end flex-shrink-0">
-                      {featured.originalPriceDZD && (
+                      {hasRealDiscount(featured) && (
                         <span className="text-[11px] text-slate-400 line-through block font-mono">
-                          {featured.originalPriceDZD.toLocaleString('fr-DZ')} {t('dzd')}
+                          {(featured.originalPriceDZD ?? 0).toLocaleString('fr-DZ')} {t('dzd')}
                         </span>
                       )}
                       <span className="text-base sm:text-lg font-black text-cyan-400 font-mono">
@@ -209,17 +211,31 @@ export const Hero: React.FC<HeroProps> = ({
                   <div className="bg-[#050A14] p-2.5 rounded-xl border border-blue-900/30 flex items-center gap-2 min-w-0">
                     <Cpu className="w-4 h-4 text-blue-400 flex-shrink-0" />
                     <div className="min-w-0">
-                      <div className="text-[10px] text-slate-400">{language === 'ar' ? 'المعالج' : 'Processeur'}</div>
-                      <div className="font-bold text-white truncate">{featured.processor || featured.brand}</div>
+                      <div className="text-[10px] text-slate-400">
+                        {featured.isDigital
+                          ? (language === 'ar' ? 'نوع الترخيص' : 'Licence')
+                          : (language === 'ar' ? 'المعالج' : 'Processeur')}
+                      </div>
+                      <div className="font-bold text-white truncate">
+                        {featured.isDigital
+                          ? licenseTypeLabel(featured.digitalDetails?.licenseType, language) || featured.brand
+                          : featured.processor || featured.brand}
+                      </div>
                     </div>
                   </div>
 
                   <div className="bg-[#050A14] p-2.5 rounded-xl border border-blue-900/30 flex items-center gap-2 min-w-0">
                     <Layers className="w-4 h-4 text-cyan-400 flex-shrink-0" />
                     <div className="min-w-0">
-                      <div className="text-[10px] text-slate-400">{language === 'ar' ? 'الذاكرة والتخزين' : 'RAM & Stockage'}</div>
+                      <div className="text-[10px] text-slate-400">
+                        {featured.isDigital
+                          ? (language === 'ar' ? 'المدة' : 'Durée')
+                          : (language === 'ar' ? 'الذاكرة والتخزين' : 'RAM & Stockage')}
+                      </div>
                       <div className="font-bold text-white truncate">
-                        {[featured.ram, featured.storage].filter(Boolean).join(' • ') || (language === 'ar' ? 'أداء فائق' : 'Haute Performance')}
+                        {featured.isDigital
+                          ? durationLabel(featured.digitalDetails?.duration, language) || '—'
+                          : [featured.ram, featured.storage].filter(Boolean).join(' • ') || (language === 'ar' ? 'أداء فائق' : 'Haute Performance')}
                       </div>
                     </div>
                   </div>

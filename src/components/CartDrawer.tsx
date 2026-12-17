@@ -102,7 +102,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ onProceedToCheckout }) =
                       <button
                         onClick={() => removeFromCart(product.id)}
                         className="text-slate-500 hover:text-rose-400 p-1 transition-colors"
-                        title="Supprimer du panier"
+                        title={language === 'ar' ? 'حذف من السلة' : 'Supprimer du panier'}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
