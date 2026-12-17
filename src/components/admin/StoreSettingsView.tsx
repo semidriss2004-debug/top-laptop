@@ -16,7 +16,9 @@ import {
 } from 'lucide-react';
 
 export const StoreSettingsView: React.FC = () => {
-  const { settings, updateSettings } = useStore();
+  const { settings, updateSettings, currentEmployee } = useStore();
+  // RC and NIF can only be changed by the Super Admin (the server keeps the stored values otherwise).
+  const canEditTaxIds = currentEmployee?.role === 'SUPER_ADMIN';
   const { language } = useLanguage();
 
   const initialCfg = getEffectiveSiteConfig(settings);
@@ -171,7 +173,10 @@ export const StoreSettingsView: React.FC = () => {
               <input
                 type="text"
                 value={rc}
+                readOnly={!canEditTaxIds}
+                title={canEditTaxIds ? undefined : (language === 'ar' ? 'يعدّله المدير العام فقط' : 'Modifiable uniquement par le Super Admin')}
                 onChange={(e) => {
+                  if (!canEditTaxIds) return;
                   setRc(e.target.value);
                   markDirty();
                 }}
@@ -184,7 +189,10 @@ export const StoreSettingsView: React.FC = () => {
               <input
                 type="text"
                 value={nif}
+                readOnly={!canEditTaxIds}
+                title={canEditTaxIds ? undefined : (language === 'ar' ? 'يعدّله المدير العام فقط' : 'Modifiable uniquement par le Super Admin')}
                 onChange={(e) => {
+                  if (!canEditTaxIds) return;
                   setNif(e.target.value);
                   markDirty();
                 }}
@@ -193,6 +201,13 @@ export const StoreSettingsView: React.FC = () => {
               />
             </div>
           </div>
+          {!canEditTaxIds && (
+            <p className="text-[11px] text-amber-400/90">
+              {language === 'ar'
+                ? 'السجل التجاري (RC) والرقم الجبائي (NIF) يعدّلهما المدير العام فقط.'
+                : 'Le RC et le NIF sont modifiables uniquement par le Super Admin.'}
+            </p>
+          )}
         </div>
 
         {/* Section 2: Contact & Coordinates */}

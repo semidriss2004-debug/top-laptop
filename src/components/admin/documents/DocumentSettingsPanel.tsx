@@ -16,7 +16,9 @@ import {
 } from 'lucide-react';
 
 export const DocumentSettingsPanel: React.FC = () => {
-  const { documentSettings, updateDocumentSettings, resetDocumentCounter, commercialDocuments } = useStore();
+  const { documentSettings, updateDocumentSettings, resetDocumentCounter, commercialDocuments, currentEmployee } = useStore();
+  // RC, NIF, NIS, AI, bank and RIB can only be changed by the Super Admin (the server keeps the stored values otherwise).
+  const canEditLegalBank = currentEmployee?.role === 'SUPER_ADMIN';
   const { language } = useLanguage();
 
   const [form, setForm] = useState<DocumentCompanySettings>(documentSettings);
@@ -232,7 +234,10 @@ export const DocumentSettingsPanel: React.FC = () => {
               <input
                 type="text"
                 value={form.rc}
-                onChange={(e) => setForm({ ...form, rc: e.target.value })}
+                readOnly={!canEditLegalBank}
+                onChange={(e) => {
+                  if (canEditLegalBank) setForm({ ...form, rc: e.target.value });
+                }}
                 className="w-full bg-[#050A14] text-white font-mono rounded-xl px-3 py-2 border border-blue-900/60"
               />
             </div>
@@ -241,7 +246,10 @@ export const DocumentSettingsPanel: React.FC = () => {
               <input
                 type="text"
                 value={form.nif}
-                onChange={(e) => setForm({ ...form, nif: e.target.value })}
+                readOnly={!canEditLegalBank}
+                onChange={(e) => {
+                  if (canEditLegalBank) setForm({ ...form, nif: e.target.value });
+                }}
                 className="w-full bg-[#050A14] text-white font-mono rounded-xl px-3 py-2 border border-blue-900/60"
               />
             </div>
@@ -250,7 +258,10 @@ export const DocumentSettingsPanel: React.FC = () => {
               <input
                 type="text"
                 value={form.nis}
-                onChange={(e) => setForm({ ...form, nis: e.target.value })}
+                readOnly={!canEditLegalBank}
+                onChange={(e) => {
+                  if (canEditLegalBank) setForm({ ...form, nis: e.target.value });
+                }}
                 className="w-full bg-[#050A14] text-white font-mono rounded-xl px-3 py-2 border border-blue-900/60"
               />
             </div>
@@ -259,7 +270,10 @@ export const DocumentSettingsPanel: React.FC = () => {
               <input
                 type="text"
                 value={form.ai}
-                onChange={(e) => setForm({ ...form, ai: e.target.value })}
+                readOnly={!canEditLegalBank}
+                onChange={(e) => {
+                  if (canEditLegalBank) setForm({ ...form, ai: e.target.value });
+                }}
                 className="w-full bg-[#050A14] text-white font-mono rounded-xl px-3 py-2 border border-blue-900/60"
               />
             </div>
@@ -268,7 +282,10 @@ export const DocumentSettingsPanel: React.FC = () => {
               <input
                 type="text"
                 value={form.bankName}
-                onChange={(e) => setForm({ ...form, bankName: e.target.value })}
+                readOnly={!canEditLegalBank}
+                onChange={(e) => {
+                  if (canEditLegalBank) setForm({ ...form, bankName: e.target.value });
+                }}
                 className="w-full bg-[#050A14] text-white rounded-xl px-3 py-2 border border-blue-900/60"
               />
             </div>
@@ -277,11 +294,21 @@ export const DocumentSettingsPanel: React.FC = () => {
               <input
                 type="text"
                 value={form.rib}
-                onChange={(e) => setForm({ ...form, rib: e.target.value })}
+                readOnly={!canEditLegalBank}
+                onChange={(e) => {
+                  if (canEditLegalBank) setForm({ ...form, rib: e.target.value });
+                }}
                 className="w-full bg-[#050A14] text-white font-mono rounded-xl px-3 py-2 border border-blue-900/60"
               />
             </div>
           </div>
+          {!canEditLegalBank && (
+            <p className="text-[11px] text-amber-400/90">
+              {language === 'ar'
+                ? 'هذه المعرفات القانونية والحساب البنكي يعدّلها المدير العام فقط.'
+                : 'Ces identifiants légaux et le compte bancaire sont modifiables uniquement par le Super Admin.'}
+            </p>
+          )}
         </div>
 
         {/* Section 3: TVA & Optional Stamp Duty (Droit de timbre) */}
