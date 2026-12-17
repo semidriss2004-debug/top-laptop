@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { CategoryIcon, accentOf } from './categoryVisuals';
 import { Logo } from './Logo';
 import { useLanguage } from '../context/LanguageContext';
@@ -8,6 +8,17 @@ import { useStore } from '../context/StoreContext';
 import { buildTelUrl } from '../utils/contactLinks';
 import { getEffectiveSiteConfig } from '../config/siteConfig';
 import { trackContact } from '../utils/metaPixel';
+import { SearchSuggestions, suggestionOptionId } from './SearchSuggestions';
+import {
+  buildSearchIndex,
+  buildSearchSuggestions,
+  countMatches,
+  MIN_SUGGESTION_CHARS,
+  normalizeSearchText,
+  type SearchIndex,
+  type SearchSuggestion,
+} from '../utils/searchSuggestions';
+import type { Product } from '../types';
 import { 
   ShoppingCart, 
   Search, 
@@ -33,6 +44,8 @@ interface HeaderProps {
   setSelectedCondition: (cond: string) => void;
   onNavigateToCatalog?: () => void;
   onGoHome?: () => void;
+  onSelectProduct?: (product: Product) => void;
+  searchIndex?: SearchIndex;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -47,6 +60,8 @@ export const Header: React.FC<HeaderProps> = ({
   setSelectedCondition,
   onNavigateToCatalog,
   onGoHome,
+  onSelectProduct,
+  searchIndex: searchIndexProp,
 }) => {
   const { language, toggleLanguage, t } = useLanguage();
   const { totalItemsCount, setIsCartOpen } = useCart();
@@ -70,6 +85,124 @@ export const Header: React.FC<HeaderProps> = ({
       onNavigateToCatalog();
     }
   };
+
+  // ---- Search suggestions (shown after 2 letters, like a browser's address bar) ----
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const fallbackIndex = useMemo(
+    () => (searchIndexProp ? null : buildSearchIndex(products, activeCategories)),
+    [searchIndexProp, products, activeCategories]
+  );
+  const searchIndex = searchIndexProp || fallbackIndex!;
+
+  const queryLongEnough =
+    normalizeSearchText(searchQuery).replace(/\s/g, '').length >= MIN_SUGGESTION_CHARS;
+  const showSuggestions = suggestOpen && queryLongEnough;
+
+  const suggestions = useMemo<SearchSuggestion[]>(
+    () =>
+      showSuggestions
+        ? buildSearchSuggestions(searchQuery, products, activeCategories, language, searchIndex)
+        : [],
+    [showSuggestions, searchQuery, products, activeCategories, language, searchIndex]
+  );
+  const totalMatches = useMemo(
+    () => (showSuggestions ? countMatches(products, searchIndex, searchQuery) : 0),
+    [showSuggestions, products, searchIndex, searchQuery]
+  );
+  // The last row ("see all results") exists only when something matches.
+  const optionCount = suggestions.length + (totalMatches > 0 || suggestions.length > 0 ? 1 : 0);
+
+  const closeSuggestions = (blurInput = false) => {
+    setSuggestOpen(false);
+    setActiveIndex(-1);
+    if (blurInput && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur(); // also hides the phone keyboard
+    }
+  };
+
+  const runSearch = () => {
+    closeSuggestions(true);
+    if (onNavigateToCatalog) onNavigateToCatalog();
+  };
+
+  const pickSuggestion = (s: SearchSuggestion) => {
+    if (s.kind === 'term') {
+      setSearchQuery(s.query);
+      runSearch();
+    } else if (s.kind === 'category') {
+      setSearchQuery('');
+      closeSuggestions(true);
+      handlePickCategory(s.categoryId, 'all');
+    } else {
+      setSearchQuery('');
+      closeSuggestions(true);
+      if (onSelectProduct) onSelectProduct(s.product);
+    }
+  };
+
+  const searchInputHandlers = {
+    onFocus: () => {
+      if (blurTimer.current) clearTimeout(blurTimer.current);
+      setSuggestOpen(true);
+    },
+    onBlur: () => {
+      // Small delay as a fallback for taps; rows also keep focus with preventDefault.
+      blurTimer.current = setTimeout(() => closeSuggestions(), 150);
+    },
+    onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (!queryLongEnough || optionCount === 0) return;
+        e.preventDefault();
+        setSuggestOpen(true);
+        const step = e.key === 'ArrowDown' ? 1 : -1;
+        setActiveIndex((i) => {
+          const next = i + step;
+          if (next < -1) return optionCount - 1;
+          if (next >= optionCount) return -1;
+          return next;
+        });
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (showSuggestions && activeIndex >= 0 && activeIndex < suggestions.length) {
+          pickSuggestion(suggestions[activeIndex]);
+        } else {
+          runSearch();
+        }
+      } else if (e.key === 'Escape') {
+        closeSuggestions();
+      }
+    },
+  };
+
+  const comboboxProps = (listId: string) => ({
+    role: 'combobox' as const,
+    'aria-autocomplete': 'list' as const,
+    'aria-expanded': showSuggestions,
+    'aria-controls': listId,
+    'aria-activedescendant': showSuggestions && activeIndex >= 0 ? suggestionOptionId(listId, activeIndex) : undefined,
+    autoComplete: 'off',
+    enterKeyHint: 'search' as const,
+  });
+
+  const renderSuggestions = (listId: string, compact: boolean) =>
+    showSuggestions ? (
+      <SearchSuggestions
+        id={listId}
+        query={searchQuery}
+        suggestions={suggestions}
+        totalCount={totalMatches}
+        activeIndex={activeIndex}
+        language={language}
+        currency={t('dzd')}
+        compact={compact}
+        onHover={setActiveIndex}
+        onPick={pickSuggestion}
+        onSubmitSearch={runSearch}
+      />
+    ) : null;
 
   const countByCat = (cat: string) =>
     cat === 'all' ? products.length : products.filter((p) => p.category === cat).length;
@@ -200,10 +333,14 @@ export const Header: React.FC<HeaderProps> = ({
             value={searchQuery}
             onChange={(e) => {
               setSearchQuery(e.target.value);
+              setSuggestOpen(true);
+              setActiveIndex(-1);
               if (onNavigateToCatalog && e.target.value.trim().length === 1) {
                 onNavigateToCatalog();
               }
             }}
+            {...searchInputHandlers}
+            {...comboboxProps('search-suggestions-desktop')}
             placeholder={t('searchPlaceholder')}
             className="w-full bg-[#050505]/90 text-sm text-white placeholder-slate-500 rounded-xl ps-10 pe-9 py-2 border border-blue-900/50 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-all shadow-inner"
           />
@@ -215,6 +352,7 @@ export const Header: React.FC<HeaderProps> = ({
               <X className="w-4 h-4" />
             </button>
           )}
+          {renderSuggestions('search-suggestions-desktop', false)}
         </div>
 
         {/* Actions & Utilities */}
@@ -269,10 +407,14 @@ export const Header: React.FC<HeaderProps> = ({
             value={searchQuery}
             onChange={(e) => {
               setSearchQuery(e.target.value);
+              setSuggestOpen(true);
+              setActiveIndex(-1);
               if (onNavigateToCatalog && e.target.value.trim().length >= 1) {
                 onNavigateToCatalog();
               }
             }}
+            {...searchInputHandlers}
+            {...comboboxProps('search-suggestions-mobile')}
             placeholder={t('searchPlaceholder')}
             className="w-full bg-[#050505]/90 text-xs text-white placeholder-slate-500 rounded-xl ps-9 pe-8 py-2 border border-blue-900/50 focus:outline-none focus:border-cyan-400"
           />
@@ -284,6 +426,7 @@ export const Header: React.FC<HeaderProps> = ({
               <X className="w-3.5 h-3.5" />
             </button>
           )}
+          {renderSuggestions('search-suggestions-mobile', true)}
         </div>
       </div>
 
