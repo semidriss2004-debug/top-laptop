@@ -163,11 +163,25 @@ function absoluteUrl(path: string): string {
   return new URL(path, SITE_ORIGIN).toString();
 }
 
-function resolvePublicImageUrls(images?: string[]): string[] {
+/**
+ * Image addresses Google and social networks can open. Photos uploaded in the
+ * admin panel are stored inside the product itself, so they get a real address
+ * served by the store: /product-image/<product id>/<photo number>.
+ */
+function resolvePublicImageUrls(images?: string[], productId?: string): string[] {
   if (!Array.isArray(images)) return [];
-  return images
-    .filter((img): img is string => typeof img === 'string' && img.trim().length > 0 && !img.startsWith('data:'))
-    .map((img) => (img.startsWith('http://') || img.startsWith('https://') ? img : absoluteUrl(img)));
+  const urls: string[] = [];
+  images.forEach((img, index) => {
+    if (typeof img !== 'string' || img.trim().length === 0) return;
+    if (img.startsWith('data:')) {
+      if (productId && /^data:image\/(webp|jpeg|jpg|png|gif|avif);base64,/i.test(img)) {
+        urls.push(absoluteUrl(`/product-image/${encodeURIComponent(productId)}/${index}`));
+      }
+      return;
+    }
+    urls.push(img.startsWith('http://') || img.startsWith('https://') ? img : absoluteUrl(img));
+  });
+  return urls;
 }
 
 function truncateClean(text: string, maxLen = 165): string {
@@ -488,7 +502,7 @@ export function updateSeoMetadata(input: SeoInput): void {
     path = `/product/${slug}`;
     title = buildUniqueProductTitle(product, language, brandName);
     description = buildUniqueProductDescription(product, language, brandName);
-    const productPublicImages = resolvePublicImageUrls(product.images);
+    const productPublicImages = resolvePublicImageUrls(product.images, product.id);
     ogImage = productPublicImages[0] || defaultLogoUrl;
     ogImageAlt = product.name;
     pageType = 'product';
@@ -503,7 +517,7 @@ export function updateSeoMetadata(input: SeoInput): void {
       description,
       sku: product.sku || product.id,
       mpn: product.sku || product.id,
-      ...(product.barcode && /^\d{13}$/.test(product.barcode.trim())
+      ...(product.barcode && isValidGtin13(product.barcode.trim())
         ? { gtin13: product.barcode.trim() }
         : {}),
       ...(productPublicImages.length > 0 ? { image: productPublicImages } : {}),
@@ -598,7 +612,7 @@ export function updateSeoMetadata(input: SeoInput): void {
         165
       );
 
-      const firstCatImg = resolvePublicImageUrls(catProducts[0]?.images)[0];
+      const firstCatImg = resolvePublicImageUrls(catProducts[0]?.images, catProducts[0]?.id)[0];
       if (firstCatImg) {
         ogImage = firstCatImg;
         ogImageAlt = categoryLabel;
@@ -727,4 +741,12 @@ export function updateSeoMetadata(input: SeoInput): void {
           '@graph': graphNodes,
         }
   );
+}
+
+/** A 13-digit barcode whose last digit matches the standard GTIN check digit. */
+export function isValidGtin13(code: string): boolean {
+  if (!/^\d{13}$/.test(code)) return false;
+  let sum = 0;
+  for (let i = 0; i < 12; i++) sum += Number(code[i]) * (i % 2 === 0 ? 1 : 3);
+  return (10 - (sum % 10)) % 10 === Number(code[12]);
 }

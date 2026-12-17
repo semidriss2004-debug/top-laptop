@@ -24,6 +24,8 @@ import {
   Zap,
   Truck
 } from 'lucide-react';
+import { hasRealDiscount } from '../utils/pricing';
+import { durationLabel, licenseTypeLabel, devicesLabel } from '../utils/digitalLabels';
 
 interface ProductCardProps {
   product: Product;
@@ -98,7 +100,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, onO
 
         {/* Badges in top corners */}
         <div className="absolute top-2.5 start-2.5 flex flex-col gap-1.5 z-10">
-          {product.originalPriceDZD && (
+          {hasRealDiscount(product) && (
             <span className="px-2 py-0.5 rounded-md bg-rose-600 text-[10px] font-black tracking-wide text-white shadow-sm flex items-center gap-1">
               {t('promoBadge')}
             </span>
@@ -107,12 +109,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, onO
           {product.isDigital ? (
             <span className="px-2 py-0.5 rounded-md bg-indigo-600/90 text-indigo-100 border border-indigo-400/40 text-[10px] font-bold shadow-sm flex items-center gap-1">
               <Key className="w-3 h-3" />
-              <span>Licence Numérique</span>
+              <span>{language === 'ar' ? 'ترخيص رقمي' : 'Licence Numérique'}</span>
             </span>
           ) : product.category === 'laptop_bags_cases' ? (
             <span className="px-2 py-0.5 rounded-md bg-amber-600/90 text-amber-100 border border-amber-400/40 text-[10px] font-bold shadow-sm flex items-center gap-1">
               <Briefcase className="w-3 h-3" />
-              <span>Bagagerie PC</span>
+              <span>{language === 'ar' ? 'حقائب الحاسوب' : 'Bagagerie PC'}</span>
             </span>
           ) : (
             <span
@@ -175,13 +177,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, onO
           <div className="grid grid-cols-2 gap-2 text-[11px] bg-[#050A14] p-2.5 rounded-xl border border-indigo-900/40">
             <div className="flex items-center gap-1.5 text-indigo-300">
               <Zap className="w-3.5 h-3.5 flex-shrink-0" />
-              <span>{product.digitalDetails.licenseType}</span>
+              <span>{licenseTypeLabel(product.digitalDetails.licenseType, language)}</span>
             </div>
             <div className="flex items-center gap-1.5 text-slate-300">
-              <span>Durée : {product.digitalDetails.duration}</span>
+              <span>{language === 'ar' ? 'المدة' : 'Durée'} : {durationLabel(product.digitalDetails.duration, language)}</span>
             </div>
             <div className="flex items-center gap-1.5 text-slate-300 col-span-2">
-              <span>Appareils : {product.digitalDetails.devicesCount} Poste(s)</span>
+              <span>{devicesLabel(product.digitalDetails.devicesCount, language)}</span>
             </div>
           </div>
         ) : product.category === 'laptop_bags_cases' && product.bagDetails ? (
@@ -220,9 +222,9 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, onO
         {/* Price & Action Row */}
         <div className="pt-2 border-t border-blue-900/40 flex items-end justify-between gap-3">
           <div>
-            {product.originalPriceDZD && (
+            {hasRealDiscount(product) && (
               <span className="text-xs text-slate-500 line-through block font-mono">
-                {product.originalPriceDZD.toLocaleString('fr-DZ')} {t('dzd')}
+                {(product.originalPriceDZD ?? 0).toLocaleString('fr-DZ')} {t('dzd')}
               </span>
             )}
             <div 
@@ -236,7 +238,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, onO
           <div className="flex items-center gap-1.5">
             <button
               onClick={handleQuickWhatsApp}
-              title="Commander via WhatsApp"
+              title={language === 'ar' ? 'اطلب عبر واتساب' : 'Commander via WhatsApp'}
               className="p-2.5 rounded-xl bg-[#0F223D] hover:bg-[#152E52] border border-green-500/40 text-green-400 hover:text-green-300 transition-all cursor-pointer"
             >
               <MessageCircle className="w-4 h-4" />

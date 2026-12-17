@@ -23,6 +23,7 @@ import {
   ChevronLeft,
   Share2
 } from 'lucide-react';
+import { hasRealDiscount } from '../utils/pricing';
 
 interface ProductModalProps {
   product: Product | null;
@@ -214,9 +215,9 @@ export const ProductModal: React.FC<ProductModalProps> = ({ product, onClose, on
                   >
                     {formatPrice(product.priceDZD)}
                   </span>
-                  {product.originalPriceDZD && (
+                  {hasRealDiscount(product) && (
                     <span className="text-sm text-slate-500 line-through font-mono">
-                      {product.originalPriceDZD.toLocaleString('fr-DZ')} {t('dzd')}
+                      {(product.originalPriceDZD ?? 0).toLocaleString('fr-DZ')} {t('dzd')}
                     </span>
                   )}
                 </div>

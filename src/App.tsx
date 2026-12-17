@@ -21,6 +21,7 @@ import { Footer } from './components/Footer';
 import { Product, Order } from './types';
 import { trackPageView } from './utils/metaPixel';
 import {
+  buildCategoryUrl,
   findProductByRouteParam,
   getCategoryParamFromLocation,
   getProductParamFromLocation,
@@ -41,13 +42,18 @@ import {
   ArrowUpDown,
   RotateCcw,
 } from 'lucide-react';
+import { hasRealDiscount } from './utils/pricing';
+import { useBackButtonClose } from './utils/backButton';
+import { NotFoundPage } from './components/NotFoundPage';
+import { onCategoriesChange } from './utils/categoryRegistry';
+import { isPlainLeftClick } from './utils/linkClick';
 
 type SortOption = 'default' | 'newest' | 'price_asc' | 'price_desc' | 'promo';
 
 const StorefrontContent: React.FC = () => {
   // `products` includes discontinued items (their URLs stay live); listings use the catalogue.
   const { products, catalogProducts, activeCategories, isAdminAuthenticated, settings, deliveryCompanies } = useStore();
-  const { addToCart, isCartOpen } = useCart();
+  const { addToCart, isCartOpen, setIsCartOpen } = useCart();
   const { t, language } = useLanguage();
   const { activeTheme, previewThemeId, stopPreview, setTheme } = useTheme();
 
@@ -87,6 +93,17 @@ const StorefrontContent: React.FC = () => {
     getProductParamFromLocation()
   );
   const [isUnknownRoute, setIsUnknownRoute] = useState<boolean>(() => isUnknownLocationPath());
+  // An unknown address may be a category that is still loading from the cloud:
+  // wait a moment before showing "page not found".
+  const [isUnknownSettled, setIsUnknownSettled] = useState(false);
+  useEffect(() => {
+    if (!isUnknownRoute) {
+      setIsUnknownSettled(false);
+      return;
+    }
+    const timer = setTimeout(() => setIsUnknownSettled(true), 1500);
+    return () => clearTimeout(timer);
+  }, [isUnknownRoute]);
   const [isHydratingRoute, setIsHydratingRoute] = useState<boolean>(() =>
     Boolean(getProductParamFromLocation())
   );
@@ -103,6 +120,16 @@ const StorefrontContent: React.FC = () => {
     if (open) saveAdminViewState({ open: true });
     else clearAdminViewState();
   };
+  // The phone's Back button closes the open panel instead of leaving the site.
+  useBackButtonClose(isCartOpen, () => setIsCartOpen(false));
+  useBackButtonClose(isCheckoutOpen, () => setIsCheckoutOpen(false));
+  useBackButtonClose(Boolean(confirmedOrder), () => setConfirmedOrder(null));
+  useBackButtonClose(isTrackingOpen, () => setIsTrackingOpen(false));
+  useBackButtonClose(isContactOpen, () => setIsContactOpen(false));
+  useBackButtonClose(isAdminLoginOpen, () => {
+    setIsAdminLoginOpen(false);
+    if (!isAdminAuthenticated) setIsAdminViewOpen(false);
+  });
   useEffect(() => {
     if (isAdminViewOpen && !isAdminAuthenticated) setIsAdminLoginOpen(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -122,7 +149,11 @@ const StorefrontContent: React.FC = () => {
     window.addEventListener('popstate', syncRoute);
     window.addEventListener('hashchange', syncRoute);
     window.addEventListener('toplaptop:routechange', syncRoute);
+    // Categories made in the admin panel arrive from the cloud after the first
+    // render; check the address again so their links open the right page.
+    const stopCategoryWatch = onCategoriesChange(syncRoute);
     return () => {
+      stopCategoryWatch();
       window.removeEventListener('popstate', syncRoute);
       window.removeEventListener('hashchange', syncRoute);
       window.removeEventListener('toplaptop:routechange', syncRoute);
@@ -152,7 +183,7 @@ const StorefrontContent: React.FC = () => {
         ? (selectedCategory as Product['category'])
         : null;
     const isNotFound =
-      isUnknownRoute || Boolean(routeProductParam && !isHydratingRoute && !activeProduct);
+      (isUnknownRoute && isUnknownSettled) || Boolean(routeProductParam && !isHydratingRoute && !activeProduct);
     const isPrivateOverlay = Boolean(
       isAdminLoginOpen || isCheckoutOpen || isCartOpen || isTrackingOpen || confirmedOrder
     );
@@ -175,6 +206,7 @@ const StorefrontContent: React.FC = () => {
     selectedCategory,
     routeProductParam,
     isUnknownRoute,
+    isUnknownSettled,
     isHydratingRoute,
     language,
     settings,
@@ -287,8 +319,8 @@ const StorefrontContent: React.FC = () => {
       );
     } else if (sortBy === 'promo') {
       sorted.sort((a, b) => {
-        const discA = a.originalPriceDZD ? a.originalPriceDZD - a.priceDZD : 0;
-        const discB = b.originalPriceDZD ? b.originalPriceDZD - b.priceDZD : 0;
+        const discA = hasRealDiscount(a) ? (a.originalPriceDZD as number) - a.priceDZD : 0;
+        const discB = hasRealDiscount(b) ? (b.originalPriceDZD as number) - b.priceDZD : 0;
         return discB - discA;
       });
     }
@@ -423,28 +455,13 @@ const StorefrontContent: React.FC = () => {
             </div>
           </div>
         ) : (
-          <div className="flex-1 max-w-2xl w-full mx-auto px-4 sm:px-6 py-20 flex items-center justify-center">
-            <div className="w-full bg-[#091122] rounded-3xl border border-blue-900/40 p-10 text-center space-y-4 shadow-xl">
-              <div className="w-16 h-16 rounded-2xl bg-blue-950/60 border border-blue-900/50 flex items-center justify-center mx-auto text-slate-400">
-                <Frown className="w-8 h-8" />
-              </div>
-              <h2 className="text-xl font-black text-white">
-                {language === 'ar' ? 'المنتج غير موجود' : 'Produit introuvable'}
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-400">
-                {language === 'ar'
-                  ? 'ربما تم تحديث رابط هذا المنتج أو لم يعد متوفراً في الكتالوج الحالي.'
-                  : "Ce produit n'est plus disponible ou son adresse a changé."}
-              </p>
-              <button
-                type="button"
-                onClick={handleGoHome}
-                className="px-6 py-3 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white font-bold text-xs sm:text-sm transition-all cursor-pointer"
-              >
-                {language === 'ar' ? 'العودة إلى الكتالوج الرئيسي' : 'Retour au catalogue'}
-              </button>
-            </div>
-          </div>
+          <NotFoundPage kind="product" onGoHome={handleGoHome} />
+        )
+      ) : isUnknownRoute ? (
+        isUnknownSettled ? (
+          <NotFoundPage kind="page" onGoHome={handleGoHome} />
+        ) : (
+          <div className="flex-1 min-h-[50vh]" aria-busy="true" />
         )
       ) : (
         <>
@@ -465,9 +482,12 @@ const StorefrontContent: React.FC = () => {
                 const Icon = dept.icon;
                 const isSelected = selectedCategory === dept.id;
                 return (
-                  <button
+                  <a
                     key={dept.id}
-                    onClick={() => {
+                    href={buildCategoryUrl(dept.id)}
+                    onClick={(e) => {
+                      if (!isPlainLeftClick(e)) return;
+                      e.preventDefault();
                       setSelectedCategory(isSelected ? 'all' : dept.id);
                       scrollToCatalog();
                     }}
@@ -493,7 +513,7 @@ const StorefrontContent: React.FC = () => {
                         {language === 'ar' ? dept.subAr : dept.subFr}
                       </div>
                     </div>
-                  </button>
+                  </a>
                 );
               })}
             </div>

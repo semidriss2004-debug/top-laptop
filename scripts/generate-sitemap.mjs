@@ -149,7 +149,8 @@ async function main() {
   });
 
   // 2. Public Category Pages
-  for (const cat of categoryIds) {
+  // Only categories that have at least one product (empty pages hurt on Google).
+  for (const cat of categoryIds.filter((c) => publicProducts.some((p) => p.category === c))) {
     pushUniqueUrl({
       loc: `${SITE_ORIGIN}/category/${encodeURIComponent(cat)}`,
       lastmod: today,

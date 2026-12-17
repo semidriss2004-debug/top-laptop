@@ -43,6 +43,8 @@ import {
   FileText,
   Sliders,
 } from 'lucide-react';
+import { durationLabel, licenseTypeLabel } from '../utils/digitalLabels';
+import { useBackButtonClose } from '../utils/backButton';
 
 interface ProductLandingPageProps {
   product: Product;
@@ -73,6 +75,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   const [isZoomHovering, setIsZoomHovering] = useState(false);
   const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
+  useBackButtonClose(isLightboxOpen, () => setIsLightboxOpen(false));
 
   const [quantity, setQuantity] = useState(1);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -157,12 +160,12 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
         {
           icon: Key,
           label: language === 'ar' ? 'نوع الترخيص' : 'Type de licence',
-          value: product.digitalDetails.licenseType,
+          value: licenseTypeLabel(product.digitalDetails.licenseType, language),
         },
         {
           icon: Award,
           label: language === 'ar' ? 'مدة الصلاحية' : 'Validité',
-          value: product.digitalDetails.duration,
+          value: durationLabel(product.digitalDetails.duration, language),
         },
         {
           icon: Monitor,
@@ -391,11 +394,11 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
         <>
           <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#050A14] border border-indigo-900/40">
             <span className="text-slate-400">{language === 'ar' ? 'نوع الرخصة' : 'Type de Licence'}</span>
-            <span className="font-bold text-indigo-300">{product.digitalDetails.licenseType}</span>
+            <span className="font-bold text-indigo-300">{licenseTypeLabel(product.digitalDetails.licenseType, language)}</span>
           </div>
           <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#050A14] border border-indigo-900/40">
             <span className="text-slate-400">{language === 'ar' ? 'مدة الصلاحية' : 'Durée de validité'}</span>
-            <span className="font-bold text-white">{product.digitalDetails.duration}</span>
+            <span className="font-bold text-white">{durationLabel(product.digitalDetails.duration, language)}</span>
           </div>
           <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#050A14] border border-indigo-900/40">
             <span className="text-slate-400">{language === 'ar' ? 'عدد الأجهزة المسموح بها' : "Nombre d'appareils"}</span>
