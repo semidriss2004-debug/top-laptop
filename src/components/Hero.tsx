@@ -169,17 +169,17 @@ export const Hero: React.FC<HeroProps> = ({
                 </button>
 
                 <div className="mt-2 flex items-end justify-between gap-3">
-                  <div>
+                  <div className="flex-shrink-0">
                     {hasRealDiscount(featured) && (
                       <span className="text-xs text-slate-400 line-through block">
                         {(featured.originalPriceDZD ?? 0).toLocaleString('fr-DZ')} {t('dzd')}
                       </span>
                     )}
-                    <span className="text-2xl sm:text-3xl font-black text-cyan-400 tabular-nums">
+                    <span className="text-xl sm:text-3xl font-black text-cyan-400 tabular-nums whitespace-nowrap">
                       {featured.priceDZD.toLocaleString('fr-DZ')} {t('dzd')}
                     </span>
                   </div>
-                  <div dir="auto" className="text-[11px] text-slate-300 text-end">
+                  <div dir="auto" className="min-w-0 text-[11px] text-slate-300 text-end line-clamp-2">
                     {featured.isDigital
                       ? [licenseTypeLabel(featured.digitalDetails?.licenseType, language), durationLabel(featured.digitalDetails?.duration, language)].filter(Boolean).join(' • ')
                       : [featured.ram, featured.storage].filter(Boolean).join(' • ')}
