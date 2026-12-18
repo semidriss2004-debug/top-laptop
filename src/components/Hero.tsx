@@ -71,6 +71,9 @@ export const Hero: React.FC<HeroProps> = ({
   };
 
   const isRtl = language === 'ar';
+  // The hero shows the photo full width, so ask Unsplash for a wide version.
+  const heroImageUrl = (url: string) =>
+    url.includes('images.unsplash.com') ? url.replace(/([?&])w=\d+/, '$1w=1920') : url;
   const fallbackImage = 'https://images.unsplash.com/photo-1603302576837-37561b2e2302?auto=format&fit=crop&w=1600&q=80';
 
   return (
@@ -80,7 +83,7 @@ export const Hero: React.FC<HeroProps> = ({
         {(featuredProducts.length > 0 ? featuredProducts : featured ? [featured] : []).map((p, i) => (
           <img
             key={p.id ?? i}
-            src={p.images?.[0] || fallbackImage}
+            src={heroImageUrl(p.images?.[0] || fallbackImage)}
             alt=""
             loading={i === 0 ? 'eager' : 'lazy'}
             className={`absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-1000 ${
@@ -92,9 +95,9 @@ export const Hero: React.FC<HeroProps> = ({
         <div
           className={`absolute inset-0 ${
             isRtl ? 'bg-gradient-to-l' : 'bg-gradient-to-r'
-          } from-[#030A14]/95 via-[#030A14]/75 to-[#030A14]/25`}
+          } from-[#030A14]/90 via-[#030A14]/55 to-transparent`}
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#030A14] via-[#030A14]/30 to-[#030A14]/50" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#030A14] via-transparent to-[#030A14]/40" />
       </div>
 
       <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 pt-10 pb-8 sm:pt-16 sm:pb-12 lg:min-h-[640px] flex flex-col justify-between gap-8">
