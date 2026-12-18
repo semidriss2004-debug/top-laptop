@@ -1,9 +1,51 @@
 @import "tailwindcss";
 
+/* ==========================================================================
+   Instagram identity alignment (Dec 2026)
+   Palette and fonts taken from the approved Canva set "TOP LAPTOP premium
+   Instagram post set": deep navy backgrounds, navy panels with a soft blue
+   border, calmer button blue, cyan highlights, blue-grey secondary text,
+   Almarai (Arabic) + Inter (Latin). The logo and the brand blue #008CFF
+   (theme primary) are unchanged.
+   ========================================================================== */
+@theme {
+  /* --font-ui switches with the page direction (see :root rules below) */
+  --font-sans: var(--font-ui), system-ui, sans-serif;
+
+  /* Cyan highlights (Instagram highlight cyan #00CBF4) */
+  --color-cyan-300: #5ED8F5;
+  --color-cyan-400: #00CBF4;
+  --color-cyan-500: #00B2D8;
+  --color-cyan-600: #0096B8;
+
+  /* Blues: buttons #0B74D1, panel borders and fills from the post panels */
+  --color-blue-400: #4FA3EC;
+  --color-blue-500: #1A82DD;
+  --color-blue-600: #0B74D1;
+  --color-blue-700: #0A5FAE;
+  --color-blue-800: #0B4C86;
+  --color-blue-900: #0A3D6E;
+  --color-blue-950: #061A30;
+
+  /* Secondary text: blue-grey from the posts (#B6C7E8 / #A9B8D6) */
+  --color-slate-200: #D3DEF2;
+  --color-slate-300: #B6C7E8;
+  --color-slate-400: #95A7C9;
+  --color-slate-500: #6F82A6;
+
+  /* Offer / badge orange from the posts */
+  --color-amber-400: #F4A100;
+}
+
 @layer base {
   :root {
-    --font-latin: 'Plus Jakarta Sans', system-ui, sans-serif;
-    --font-arabic: 'IBM Plex Sans Arabic', system-ui, sans-serif;
+    --font-latin: 'Inter', system-ui, sans-serif;
+    --font-arabic: 'Almarai', 'Inter', system-ui, sans-serif;
+    --font-ui: 'Inter', 'Almarai';
+  }
+
+  html[dir="rtl"] {
+    --font-ui: 'Almarai', 'Inter';
   }
 
   html,
@@ -46,11 +88,11 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #080F1C;
+  background: #041123;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1E3A8A;
+  background: #0A3D6E;
   border-radius: 4px;
 }
 
@@ -60,21 +102,21 @@
 
 /* Neon glow utility classes */
 .glow-blue {
-  box-shadow: 0 0 25px -5px rgba(0, 140, 255, 0.4);
+  box-shadow: 0 0 22px -8px rgba(11, 116, 209, 0.35);
 }
 
 .glow-cyan {
-  box-shadow: 0 0 25px -5px rgba(0, 212, 255, 0.4);
+  box-shadow: 0 0 22px -8px rgba(0, 203, 244, 0.3);
 }
 
 .glow-text-cyan {
-  text-shadow: 0 0 12px rgba(0, 212, 255, 0.6);
+  text-shadow: 0 0 10px rgba(0, 203, 244, 0.22);
 }
 
 .cyber-grid {
   background-image: 
-    linear-gradient(to right, rgba(0, 140, 255, 0.05) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(0, 140, 255, 0.05) 1px, transparent 1px);
+    linear-gradient(to right, rgba(11, 116, 209, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(11, 116, 209, 0.035) 1px, transparent 1px);
   background-size: 32px 32px;
 }
 
