@@ -73,7 +73,7 @@ export const Hero: React.FC<HeroProps> = ({
   };
 
   return (
-    <section className="relative overflow-hidden bg-gradient-to-b from-[#080F1C] via-[#060B14] to-[#050505] pt-6 pb-12 sm:pt-10 sm:pb-16 border-b border-blue-900/30">
+    <section className="relative overflow-hidden bg-gradient-to-b from-[#080F1C] via-[#060B14] to-[#030A14] pt-6 pb-12 sm:pt-10 sm:pb-16 border-b border-blue-900/30">
       {/* Background cyber grid & glow effects */}
       <div className="absolute inset-0 cyber-grid opacity-30 pointer-events-none" />
       <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[350px] bg-blue-600/15 rounded-full blur-[120px] pointer-events-none" />

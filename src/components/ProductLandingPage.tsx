@@ -665,7 +665,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   return (
     <main className="flex-1 w-full pb-44 md:pb-14">
       {/* Subtle Hero Ambient Glow */}
-      <div className="relative overflow-hidden border-b border-blue-900/30 bg-gradient-to-b from-[#081020] via-[#060B15] to-[#050505]">
+      <div className="relative overflow-hidden border-b border-blue-900/30 bg-gradient-to-b from-[#081020] via-[#060B15] to-[#030A14]">
         <div
           className="absolute -top-24 start-1/4 w-[480px] h-[240px] rounded-full blur-[130px] opacity-20 pointer-events-none"
           style={{ backgroundColor: activeTheme.accentColor }}

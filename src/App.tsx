@@ -376,7 +376,7 @@ const StorefrontContent: React.FC = () => {
     sortBy !== 'default';
 
   return (
-    <div className="min-h-screen bg-[#050505] text-slate-100 flex flex-col selection:bg-cyan-500 selection:text-black">
+    <div className="min-h-screen bg-[#030A14] text-slate-100 flex flex-col selection:bg-cyan-500 selection:text-black">
       {/* Theme Live Preview Alert Banner */}
       {previewThemeId && (
         <div className="bg-gradient-to-r from-amber-600 via-amber-500 to-orange-600 text-black px-4 py-2 font-bold text-xs flex items-center justify-between sticky top-0 z-50 shadow-lg">

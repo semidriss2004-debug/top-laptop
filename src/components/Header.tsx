@@ -354,7 +354,7 @@ export const Header: React.FC<HeaderProps> = ({
             {...searchInputHandlers}
             {...comboboxProps('search-suggestions-desktop')}
             placeholder={t('searchPlaceholder')}
-            className="w-full bg-[#050505]/90 text-sm text-white placeholder-slate-500 rounded-xl ps-10 pe-9 py-2 border border-blue-900/50 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-all shadow-inner"
+            className="w-full bg-[#030A14]/90 text-sm text-white placeholder-slate-500 rounded-xl ps-10 pe-9 py-2 border border-blue-900/50 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-all shadow-inner"
           />
           {searchQuery && (
             <button
@@ -425,7 +425,7 @@ export const Header: React.FC<HeaderProps> = ({
             {...searchInputHandlers}
             {...comboboxProps('search-suggestions-mobile')}
             placeholder={t('searchPlaceholder')}
-            className="w-full bg-[#050505]/90 text-xs text-white placeholder-slate-500 rounded-xl ps-9 pe-8 py-2 border border-blue-900/50 focus:outline-none focus:border-cyan-400"
+            className="w-full bg-[#030A14]/90 text-xs text-white placeholder-slate-500 rounded-xl ps-9 pe-8 py-2 border border-blue-900/50 focus:outline-none focus:border-cyan-400"
           />
           {searchQuery && (
             <button
