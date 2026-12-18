@@ -179,7 +179,7 @@ export const Hero: React.FC<HeroProps> = ({
                       {featured.priceDZD.toLocaleString('fr-DZ')} {t('dzd')}
                     </span>
                   </div>
-                  <div className="text-[11px] text-slate-300 text-end">
+                  <div dir="auto" className="text-[11px] text-slate-300 text-end">
                     {featured.isDigital
                       ? [licenseTypeLabel(featured.digitalDetails?.licenseType, language), durationLabel(featured.digitalDetails?.duration, language)].filter(Boolean).join(' • ')
                       : [featured.ram, featured.storage].filter(Boolean).join(' • ')}
