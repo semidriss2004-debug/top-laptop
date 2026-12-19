@@ -579,8 +579,8 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
         </div>
         <p className="text-slate-300 text-xs leading-relaxed">
           {language === 'ar'
-            ? 'نوفر التوصيل إلى باب المنزل أو المكتب (Stop-Desk) عبر شركات الشحن المعتمدة خلال 24 إلى 72 ساعة حسب الولاية.'
-            : 'Expédition sécurisée à domicile ou en point relais (Stop-Desk) sous 24h à 72h vers toutes les wilayas.'}
+            ? 'نوفر التوصيل إلى باب المنزل أو المكتب (Stop-Desk) عبر شركات الشحن المعتمدة خلال 12 إلى 72 ساعة حسب الولاية.'
+            : 'Expédition sécurisée à domicile ou en point relais (Stop-Desk) sous 12h à 72h vers toutes les wilayas.'}
         </p>
         {activeCarriers.length > 0 && (
           <div className="flex flex-wrap gap-1.5 pt-1">
