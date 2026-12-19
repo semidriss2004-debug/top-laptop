@@ -8,6 +8,7 @@ import type {
 import { getEffectiveSiteConfig } from '../config/siteConfig';
 import { getCategoryLabel } from './productRecommendations';
 import { buildProductSlug } from './productRouting';
+import { isOrderable } from './stockAvailability';
 
 export const SITE_ORIGIN = 'https://www.toplaptop.store';
 
@@ -258,14 +259,21 @@ function buildUniqueProductTitle(product: Product, language: Language, brandName
     : `${product.name} | ${suffix}`;
 }
 
-function toSchemaAvailability(product: Product): string {
-  if (product.stock > 0 && product.status !== 'out_of_stock') {
-    return 'https://schema.org/InStock';
-  }
-  if (product.status === 'preorder') {
-    return 'https://schema.org/PreOrder';
-  }
-  return 'https://schema.org/OutOfStock';
+/**
+ * Every product that can be ordered is offered as available, whatever its stock
+ * count, because zero stock never blocks an order (see isOrderable). Only a
+ * discontinued product is reported as no longer sold.
+ */
+export function toSchemaAvailability(product: Pick<Product, 'stock' | 'status' | 'discontinued'>): string {
+  if (!isOrderable(product)) return 'https://schema.org/Discontinued';
+  if (product.status === 'preorder') return 'https://schema.org/PreOrder';
+  return 'https://schema.org/InStock';
+}
+
+export function toOpenGraphAvailability(product: Pick<Product, 'stock' | 'status' | 'discontinued'>): string {
+  if (!isOrderable(product)) return 'out of stock';
+  if (product.status === 'preorder') return 'preorder';
+  return 'in stock';
 }
 
 const DEFAULT_HOME_DELIVERY_FEE_DZD = 800;
@@ -339,12 +347,12 @@ function collectActiveDeliveryPrices(
 }
 
 /**
- * Days the shop needs before handing an order to the carrier. Top Laptop buys
- * most items from its supplier once an order arrives, so this is never 0 for
- * physical products. Google reads it as offers.shippingDetails.deliveryTime.handlingTime.
+ * Days before an order is handed to the carrier, read by Google as
+ * offers.shippingDetails.deliveryTime.handlingTime. Orders leave the same day,
+ * so handling plus transit (1 to 3 days) stays within the promised 12 to 72 hours.
  */
-export const PHYSICAL_HANDLING_DAYS = { min: 1, max: 3 } as const;
-export const DIGITAL_HANDLING_DAYS = { min: 0, max: 1 } as const;
+export const PHYSICAL_HANDLING_DAYS = { min: 0, max: 0 } as const;
+export const DIGITAL_HANDLING_DAYS = { min: 0, max: 0 } as const;
 
 export function buildShippingEntry(
   shippingLabel: string,
@@ -592,7 +600,7 @@ export function updateSeoMetadata(input: SeoInput): void {
     upsertMeta(
       'property',
       'product:availability',
-      product.stock > 0 && product.status !== 'out_of_stock' ? 'in stock' : 'out of stock'
+      toOpenGraphAvailability(product)
     );
     upsertMeta('property', 'product:condition', product.condition === 'new' ? 'new' : 'used');
     upsertMeta('property', 'product:brand', product.brand);
