@@ -338,11 +338,20 @@ function collectActiveDeliveryPrices(
   return prices;
 }
 
-function buildShippingEntry(
+/**
+ * Days the shop needs before handing an order to the carrier. Top Laptop buys
+ * most items from its supplier once an order arrives, so this is never 0 for
+ * physical products. Google reads it as offers.shippingDetails.deliveryTime.handlingTime.
+ */
+export const PHYSICAL_HANDLING_DAYS = { min: 1, max: 3 } as const;
+export const DIGITAL_HANDLING_DAYS = { min: 0, max: 1 } as const;
+
+export function buildShippingEntry(
   shippingLabel: string,
   shippingRate: Record<string, unknown>,
   transitMinDays: number,
-  transitMaxDays: number
+  transitMaxDays: number,
+  handlingDays: { min: number; max: number } = PHYSICAL_HANDLING_DAYS
 ): Record<string, unknown> {
   return {
     '@type': 'OfferShippingDetails',
@@ -354,6 +363,12 @@ function buildShippingEntry(
     },
     deliveryTime: {
       '@type': 'ShippingDeliveryTime',
+      handlingTime: {
+        '@type': 'QuantitativeValue',
+        minValue: handlingDays.min,
+        maxValue: handlingDays.max,
+        unitCode: 'DAY',
+      },
       transitTime: {
         '@type': 'QuantitativeValue',
         minValue: transitMinDays,
@@ -378,7 +393,8 @@ function buildOfferShippingDetails(
         'Livraison numérique (Email / WhatsApp)',
         buildMonetaryAmountRange([], 0),
         0,
-        0
+        0,
+        DIGITAL_HANDLING_DAYS
       ),
     ];
   }
