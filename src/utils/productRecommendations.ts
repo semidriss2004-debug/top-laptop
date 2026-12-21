@@ -1,13 +1,7 @@
 import { Language, Product, ProductCategory } from '../types';
 import { getCategoryName } from './categoryRegistry';
+import { COMPUTER_CATEGORIES } from './computerProducts';
 
-const COMPUTER_CATEGORIES = new Set<ProductCategory>([
-  'laptops',
-  'gaming',
-  'professional',
-  'business',
-  'desktops',
-]);
 
 const ACCESSORY_POOL_CATEGORIES = new Set<ProductCategory>([
   'accessories',

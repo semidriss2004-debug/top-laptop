@@ -25,6 +25,7 @@ import {
   Truck
 } from 'lucide-react';
 import { hasRealDiscount } from '../utils/pricing';
+import { isComputerProduct } from '../utils/computerProducts';
 import { durationLabel, licenseTypeLabel, devicesLabel } from '../utils/digitalLabels';
 
 interface ProductCardProps {
@@ -195,7 +196,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, onO
               {product.bagDetails.material}
             </div>
           </div>
-        ) : (
+        ) : isComputerProduct(product) ? (
           <div className="grid grid-cols-2 gap-2 text-[11px] bg-[#050A14] p-2.5 rounded-xl border border-blue-900/30">
             <div className="flex items-center gap-1.5 text-slate-300 truncate" title={product.processor}>
               <Cpu className="w-3.5 h-3.5 text-blue-400 flex-shrink-0" />
@@ -217,7 +218,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, onO
               <span className="truncate font-medium">{product.gpu || 'GPU'}</span>
             </div>
           </div>
-        )}
+        ) : null}
 
         {/* Price & Action Row */}
         <div className="pt-2 border-t border-blue-900/40 flex items-end justify-between gap-3">
