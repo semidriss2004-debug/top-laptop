@@ -39,7 +39,7 @@ interface ProductFormModalProps {
 const BRANDS: ProductBrand[] = [
   'ASUS', 'Apple', 'Lenovo', 'Dell', 'HP', 'Acer', 'MSI',
   'Microsoft', 'Kaspersky', 'ESET', 'Adobe', 'Autodesk',
-  'Targus', 'Samsonite', 'Other'
+  'Targus', 'Samsonite', 'Havit', 'Other'
 ];
 
 

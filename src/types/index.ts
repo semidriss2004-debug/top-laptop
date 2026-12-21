@@ -87,6 +87,7 @@ export type ProductBrand =
   | 'Autodesk'
   | 'Targus'
   | 'Samsonite'
+  | 'Havit'
   | 'Other';
 
 export type ProductCondition = 'new' | 'used';

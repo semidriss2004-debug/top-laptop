@@ -23,7 +23,7 @@ interface FiltersProps {
 
 const DEFAULT_BRANDS: ProductBrand[] = [
   'ASUS', 'Apple', 'Lenovo', 'Dell', 'HP', 'Acer', 'MSI',
-  'Microsoft', 'Kaspersky', 'ESET', 'Adobe', 'Autodesk', 'Targus', 'Samsonite'
+  'Microsoft', 'Kaspersky', 'ESET', 'Adobe', 'Autodesk', 'Targus', 'Samsonite', 'Havit'
 ];
 
 export const Filters: React.FC<FiltersProps> = ({
