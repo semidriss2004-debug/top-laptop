@@ -479,7 +479,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
   );
 
   return (
-    <div ref={setAdminRoot} className="min-h-screen bg-[#050505] text-slate-100 flex flex-col">
+    <div ref={setAdminRoot} className="min-h-screen bg-[#030A14] text-slate-100 flex flex-col">
       {/* Top Header */}
       <header className="bg-[#080F1C] border-b border-blue-900/40 sticky top-0 z-30 shadow-lg">
         <div className="px-4 sm:px-6 py-3 flex items-center justify-between gap-2">

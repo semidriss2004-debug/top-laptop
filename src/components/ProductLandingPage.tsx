@@ -579,8 +579,8 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
         </div>
         <p className="text-slate-300 text-xs leading-relaxed">
           {language === 'ar'
-            ? 'نوفر التوصيل إلى باب المنزل أو المكتب (Stop-Desk) عبر شركات الشحن المعتمدة خلال 24 إلى 72 ساعة حسب الولاية.'
-            : 'Expédition sécurisée à domicile ou en point relais (Stop-Desk) sous 24h à 72h vers toutes les wilayas.'}
+            ? 'نوفر التوصيل إلى باب المنزل أو المكتب (Stop-Desk) عبر شركات الشحن المعتمدة خلال 12 إلى 72 ساعة حسب الولاية.'
+            : 'Expédition sécurisée à domicile ou en point relais (Stop-Desk) sous 12h à 72h vers toutes les wilayas.'}
         </p>
         {activeCarriers.length > 0 && (
           <div className="flex flex-wrap gap-1.5 pt-1">
@@ -665,7 +665,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   return (
     <main className="flex-1 w-full pb-44 md:pb-14">
       {/* Subtle Hero Ambient Glow */}
-      <div className="relative overflow-hidden border-b border-blue-900/30 bg-gradient-to-b from-[#081020] via-[#060B15] to-[#050505]">
+      <div className="relative overflow-hidden border-b border-blue-900/30 bg-gradient-to-b from-[#081020] via-[#060B15] to-[#030A14]">
         <div
           className="absolute -top-24 start-1/4 w-[480px] h-[240px] rounded-full blur-[130px] opacity-20 pointer-events-none"
           style={{ backgroundColor: activeTheme.accentColor }}

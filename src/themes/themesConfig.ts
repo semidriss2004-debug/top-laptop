@@ -8,14 +8,14 @@ export const THEMES_LIST: ThemeConfig[] = [
     descriptionFr: 'L\'identité originale emblématique de TOP LAPTOP avec néon bleu et noir spatial.',
     descriptionAr: 'الهوية البصرية الأصلية لمتجر توب لابتوب باللون الأزرق النيون والفضاء الكحلي.',
     primaryColor: '#008CFF',
-    accentColor: '#00D4FF',
-    bgColor: '#050505',
-    cardBgColor: '#091122',
-    borderColor: '#1E3A8A',
+    accentColor: '#00CBF4',
+    bgColor: '#030A14',
+    cardBgColor: '#061321',
+    borderColor: '#0B4C86',
     textColor: '#FFFFFF',
-    badgeBg: 'rgba(0, 140, 255, 0.2)',
-    badgeText: '#00D4FF',
-    glowEffect: '0 0 25px rgba(0, 140, 255, 0.45)'
+    badgeBg: 'rgba(0, 140, 255, 0.16)',
+    badgeText: '#00CBF4',
+    glowEffect: '0 0 18px rgba(11, 116, 209, 0.3)'
   },
   {
     id: 'stealth-titanium',
