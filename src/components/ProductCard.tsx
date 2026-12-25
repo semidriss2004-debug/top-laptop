@@ -25,7 +25,7 @@ import {
   Truck
 } from 'lucide-react';
 import { hasRealDiscount } from '../utils/pricing';
-import { isComputerProduct } from '../utils/computerProducts';
+import { getFilledComputerSpecs, type ComputerSpecKey } from '../utils/computerProducts';
 import { durationLabel, licenseTypeLabel, devicesLabel } from '../utils/digitalLabels';
 
 interface ProductCardProps {
@@ -34,8 +34,16 @@ interface ProductCardProps {
   onOrderNow?: (product: Product) => void;
 }
 
+const SPEC_ICONS: Record<ComputerSpecKey, { Icon: typeof Cpu; color: string }> = {
+  processor: { Icon: Cpu, color: 'text-blue-400' },
+  ram: { Icon: Layers, color: 'text-cyan-400' },
+  storage: { Icon: HardDrive, color: 'text-indigo-400' },
+  gpu: { Icon: Monitor, color: 'text-teal-400' },
+};
+
 export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, onOrderNow }) => {
   const { t, language } = useLanguage();
+  const computerSpecs = getFilledComputerSpecs(product);
   const { addToCart, items } = useCart();
   const { activeTheme } = useTheme();
   const { settings } = useStore();
@@ -196,27 +204,17 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, onO
               {product.bagDetails.material}
             </div>
           </div>
-        ) : isComputerProduct(product) ? (
+        ) : computerSpecs.length > 0 ? (
           <div className="grid grid-cols-2 gap-2 text-[11px] bg-[#050A14] p-2.5 rounded-xl border border-blue-900/30">
-            <div className="flex items-center gap-1.5 text-slate-300 truncate" title={product.processor}>
-              <Cpu className="w-3.5 h-3.5 text-blue-400 flex-shrink-0" />
-              <span className="truncate font-medium">{product.processor || 'CPU Pro'}</span>
-            </div>
-
-            <div className="flex items-center gap-1.5 text-slate-300 truncate" title={product.ram}>
-              <Layers className="w-3.5 h-3.5 text-cyan-400 flex-shrink-0" />
-              <span className="truncate font-medium">{product.ram || 'RAM'}</span>
-            </div>
-
-            <div className="flex items-center gap-1.5 text-slate-300 truncate" title={product.storage}>
-              <HardDrive className="w-3.5 h-3.5 text-indigo-400 flex-shrink-0" />
-              <span className="truncate font-medium">{product.storage || 'SSD NVMe'}</span>
-            </div>
-
-            <div className="flex items-center gap-1.5 text-slate-300 truncate" title={product.gpu}>
-              <Monitor className="w-3.5 h-3.5 text-teal-400 flex-shrink-0" />
-              <span className="truncate font-medium">{product.gpu || 'GPU'}</span>
-            </div>
+            {computerSpecs.map(({ key, value }) => {
+              const { Icon, color } = SPEC_ICONS[key];
+              return (
+                <div key={key} className="flex items-center gap-1.5 text-slate-300 truncate" title={value}>
+                  <Icon className={`w-3.5 h-3.5 ${color} flex-shrink-0`} />
+                  <span className="truncate font-medium">{value}</span>
+                </div>
+              );
+            })}
           </div>
         ) : null}
 
