@@ -19,6 +19,16 @@ export function resolveRouteProduct(input: {
   return findProductByRouteParam([initialProduct], routeParam);
 }
 
+/** What the home and category pages show while there is no real catalogue. */
+export function getListingState(input: {
+  isCatalogueMissing: boolean;
+  catalogStatus: 'loading' | 'ready' | 'unavailable';
+  isSlow: boolean;
+}): 'products' | 'loading' | 'unavailable' {
+  if (!input.isCatalogueMissing) return 'products';
+  return input.catalogStatus === 'unavailable' || input.isSlow ? 'unavailable' : 'loading';
+}
+
 /** "Not found" is only ever said after the live catalogue has answered. */
 export function getProductRouteState(input: {
   routeParam: string | null;
