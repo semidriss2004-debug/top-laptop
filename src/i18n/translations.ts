@@ -2,17 +2,11 @@ export const translations = {
   fr: {
     brandName: 'TOP LAPTOP',
     slogan: 'BUY • UPGRADE • PERFORM',
-    heroHeadline: 'Votre Technologie, Notre Expertise',
-    heroSubheadline: 'Les ordinateurs portables et composants de pointe en Algérie. Livraison express sécurisée vers les 69 Wilayas avec paiement à la livraison (Cash on Delivery).',
-    catalogBtn: 'Explorer le Catalogue',
+    heroHeadline: 'Matériel et accessoires informatiques',
+    heroSubheadline: 'Livraison dans les 69 wilayas en 12 à 72 heures selon la wilaya. Vous payez à la réception.',
+    catalogBtn: 'Voir tous les produits',
     orderWhatsApp: 'Commander via WhatsApp',
-    badgeOfficialStore: 'Boutique Informatique Officielle en Algérie',
-    statWilayas: '69 Wilayas',
-    statWilayasDesc: 'Livraison express à domicile',
-    statOriginal: '100% Authentique',
-    statOriginalDesc: 'Garantie matériel certifiée',
-    statSupport: 'Support & SAV 7j/7',
-    statSupportDesc: 'Conseillers tech à votre écoute',
+    badgeOfficialStore: 'Boutique informatique en ligne en Algérie',
     
     // Navigation & Header
     navHome: 'Accueil',
@@ -156,7 +150,7 @@ export const translations = {
 
     // Footer
     aboutTitle: 'À Propos de TOP LAPTOP',
-    aboutText: 'Votre partenaire technologique de référence en Algérie. Nous proposons les meilleurs ordinateurs portables de gaming, professionnels et bureautiques aux meilleurs tarifs du marché.',
+    aboutText: 'Boutique informatique en ligne en Algérie. Livraison dans les 69 wilayas et paiement à la réception.',
     quickLinks: 'Liens Rapides',
     customerService: 'Service Client & SAV',
     wilayasCoverage: 'Livraison 69 Wilayas',
@@ -166,17 +160,11 @@ export const translations = {
   ar: {
     brandName: 'TOP LAPTOP',
     slogan: 'BUY • UPGRADE • PERFORM',
-    heroHeadline: 'التكنولوجيا بين يديك، والخبرة في خدمتك',
-    heroSubheadline: 'أقوى أجهزة الكمبيوتر المحمولة المخصصة للألعاب والعمل الاحترافي في الجزائر. توصيل سريع ومضمون إلى 69 ولاية مع الدفع عند الاستلام.',
-    catalogBtn: 'استكشف المنتجات',
+    heroHeadline: 'أجهزة وملحقات الكمبيوتر',
+    heroSubheadline: 'توصيل إلى 69 ولاية خلال 12 إلى 72 ساعة حسب الولاية، والدفع عند الاستلام.',
+    catalogBtn: 'شاهد كل المنتجات',
     orderWhatsApp: 'اطلب عبر الواتساب',
-    badgeOfficialStore: 'المتجر الإلكتروني الرائد لأجهزة الكمبيوتر في الجزائر',
-    statWilayas: '69 ولاية',
-    statWilayasDesc: 'توصيل سريع حتى باب منزلك',
-    statOriginal: 'أصلي 100%',
-    statOriginalDesc: 'ضمان عتاد معتمد وموثوق',
-    statSupport: 'خدمة الزبائن 7/7',
-    statSupportDesc: 'فريق تقني متمرس لمساعدتك',
+    badgeOfficialStore: 'متجر إلكتروني للإعلام الآلي في الجزائر',
     
     // Navigation & Header
     navHome: 'الرئيسية',
@@ -320,7 +308,7 @@ export const translations = {
 
     // Footer
     aboutTitle: 'حول متجر TOP LAPTOP',
-    aboutText: 'وجهتكم التكنولوجية الموثوقة في الجزائر. نوفر أفضل أجهزة الكمبيوتر المحمولة الموجهة للألعاب، العمل الاحترافي والإداري بأسعار تنافسية وضمان حقيقي.',
+    aboutText: 'متجر إلكتروني للإعلام الآلي في الجزائر. توصيل إلى 69 ولاية والدفع عند الاستلام.',
     quickLinks: 'روابط سريعة',
     customerService: 'خدمة الزبائن وما بعد البيع',
     wilayasCoverage: 'تغطية شاملة لـ 69 ولاية',

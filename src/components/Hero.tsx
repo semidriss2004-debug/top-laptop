@@ -1,277 +1,210 @@
-import React, { useState, useEffect } from 'react';
-import { isOrderable } from '../utils/stockAvailability';
+import React, { useMemo, useState } from 'react';
+import { MessageCircle, ShoppingBag } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useStore } from '../context/StoreContext';
-import { Product } from '../types';
-import { buildWhatsAppUrl } from '../utils/contactLinks';
 import { getEffectiveSiteConfig } from '../config/siteConfig';
+import type { Product } from '../types';
+import { buildWhatsAppUrl } from '../utils/contactLinks';
+import { isPlainLeftClick } from '../utils/linkClick';
 import { trackContact } from '../utils/metaPixel';
-import { 
-  Truck, 
-  ShieldCheck, 
-  Headphones, 
-  Flame, 
-  MessageCircle, 
-  ArrowRight,
-  Sparkles,
-  ChevronLeft,
-  ChevronRight,
-  ShoppingBag
-} from 'lucide-react';
 import { hasRealDiscount } from '../utils/pricing';
-import { durationLabel, licenseTypeLabel } from '../utils/digitalLabels';
+import { buildProductUrl } from '../utils/productRouting';
+import { isOrderable } from '../utils/stockAvailability';
+import { categoriesWithProducts, joinNames, pickStageProducts, warrantyLabel } from '../utils/storefront';
 
 interface HeroProps {
+  /** The live catalogue has not arrived yet: show placeholders, not demo products. */
+  isLoading: boolean;
   onScrollToCatalog: () => void;
-  onSelectProduct?: (product: Product) => void;
-  onOrderProduct?: (product: Product) => void;
+  onSelectProduct: (product: Product) => void;
+  onOrderProduct: (product: Product) => void;
 }
 
 export const Hero: React.FC<HeroProps> = ({
+  isLoading,
   onScrollToCatalog,
   onSelectProduct,
   onOrderProduct,
 }) => {
   const { t, language } = useLanguage();
-  const { settings, catalogProducts: products } = useStore();
+  const { settings, catalogProducts, activeCategories } = useStore();
+  const isAr = language === 'ar';
 
-  // Pick featured products dynamically from live catalog (prioritize in-stock promo/hardware items)
-  const featuredProducts = React.useMemo(() => {
-    const available = products.filter((p) => p.stock > 0);
-    const pool = available.length > 0 ? available : products;
-    const promos = pool.filter((p) => p.originalPriceDZD && p.originalPriceDZD > p.priceDZD);
-    return promos.length > 0 ? [...promos, ...pool.filter((p) => !promos.includes(p))].slice(0, 5) : pool.slice(0, 5);
-  }, [products]);
+  const categories = useMemo(
+    () => categoriesWithProducts(activeCategories, catalogProducts),
+    [activeCategories, catalogProducts]
+  );
+  const stage = useMemo(
+    () => pickStageProducts(categories, catalogProducts),
+    [categories, catalogProducts]
+  );
 
-  const [activeIndex, setActiveIndex] = useState(0);
+  // The visitor picks the product; it never changes by itself, so "order now"
+  // always orders the product they were looking at.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const product = stage.find((p) => p.id === selectedId) || stage[0];
 
-  useEffect(() => {
-    if (activeIndex >= featuredProducts.length) {
-      setActiveIndex(0);
-    }
-  }, [featuredProducts.length, activeIndex]);
-
-  useEffect(() => {
-    if (featuredProducts.length <= 1) return;
-    const timer = setInterval(() => {
-      setActiveIndex((prev) => (prev + 1) % featuredProducts.length);
-    }, 6000);
-    return () => clearInterval(timer);
-  }, [featuredProducts.length]);
-
-  const featured = featuredProducts[activeIndex] || products[0];
-
-  const handleWhatsAppClick = () => {
-    const siteConfig = getEffectiveSiteConfig(settings);
-    trackContact('whatsapp', 'Hero WhatsApp Button');
-    const message = language === 'ar'
-      ? `السلام عليكم، أرغب في الاستفسار عن الأجهزة المتوفرة في ${siteConfig.storeName}.`
-      : `Bonjour ${siteConfig.storeName}, je souhaite me renseigner sur les ordinateurs portables disponibles.`;
-    window.open(buildWhatsAppUrl(siteConfig.whatsappNumber, message), '_blank');
+  const categoryName = (id: string) => {
+    const c = categories.find((x) => x.id === id);
+    if (!c) return '';
+    return isAr ? c.menuNameAr || c.nameAr : c.menuNameFr || c.nameFr;
   };
 
-  const isRtl = language === 'ar';
-  // The hero shows the photo full width, so ask Unsplash for a wide version.
-  const heroImageUrl = (url: string) =>
-    url.includes('images.unsplash.com') ? url.replace(/([?&])w=\d+/, '$1w=1920') : url;
-  const fallbackImage = 'https://images.unsplash.com/photo-1603302576837-37561b2e2302?auto=format&fit=crop&w=1600&q=80';
+  // The headline names what the shop sells today. It follows the categories, so
+  // laptops appear here as soon as the first one is added.
+  const headline =
+    joinNames(categories.slice(0, 4).map((c) => categoryName(c.id)), language) || t('heroHeadline');
+
+  const price = (value: number) => `${value.toLocaleString('fr-DZ')} ${t('dzd')}`;
+
+  const whatsappHref = () => {
+    const { whatsappNumber, storeName } = getEffectiveSiteConfig(settings);
+    const message = isAr
+      ? `السلام عليكم، أود طلب أو الاستفسار عن: ${product.name} بسعر ${price(product.priceDZD)}`
+      : `Bonjour ${storeName}, je souhaite commander ou avoir des détails sur : ${product.name} - ${price(product.priceDZD)}`;
+    return buildWhatsAppUrl(whatsappNumber, message);
+  };
+
+  const openProduct = (e: React.MouseEvent) => {
+    if (!isPlainLeftClick(e)) return;
+    e.preventDefault();
+    onSelectProduct(product);
+  };
+
+  const warranty = product ? warrantyLabel(product.warrantyMonths, language) : '';
+  const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400';
 
   return (
-    <section className="relative overflow-hidden bg-[#030A14] border-b border-blue-900/30">
-      {/* Full-width product image (rotates with the featured products), as in the Instagram posts */}
-      <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
-        {(featuredProducts.length > 0 ? featuredProducts : featured ? [featured] : []).map((p, i) => (
-          <img
-            key={p.id ?? i}
-            src={heroImageUrl(p.images?.[0] || fallbackImage)}
-            alt=""
-            loading={i === 0 ? 'eager' : 'lazy'}
-            className={`absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-1000 ${
-              i === activeIndex ? 'opacity-100' : 'opacity-0'
-            }`}
-          />
-        ))}
-        {/* Readability overlays: darker on the text side and at the bottom */}
-        <div
-          className={`absolute inset-0 ${
-            isRtl ? 'bg-gradient-to-l' : 'bg-gradient-to-r'
-          } from-[#030A14]/90 via-[#030A14]/55 to-transparent`}
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#030A14] via-transparent to-[#030A14]/40" />
-      </div>
-
-      <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 pt-10 pb-8 sm:pt-16 sm:pb-12 lg:min-h-[640px] flex flex-col justify-between gap-8">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-end">
-
-          {/* Main Hero Copy */}
-          <div className="lg:col-span-7 space-y-5 sm:space-y-6 text-center lg:text-start">
-            {/* Top Tag */}
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#061321]/80 backdrop-blur border border-blue-800/60">
-              <Sparkles className="w-4 h-4 text-cyan-400" />
-              <span className="text-xs font-black tracking-widest text-cyan-300 uppercase">
-                {settings.storeName || t('brandName')} • {t('slogan')}
-              </span>
-            </div>
-
-            {/* Bold Headline */}
-            <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold text-white tracking-tight leading-[1.15] drop-shadow-[0_2px_12px_rgba(0,0,0,0.6)]">
-              <span className="block">{t('heroHeadline')}</span>
-              <span className="block mt-2 text-cyan-400">
-                {language === 'ar' ? 'أقوى أجهزة الكمبيوتر في الجزائر' : 'Performance Sans Compromis'}
-              </span>
+    <section className="border-b border-blue-900/30">
+      <div className="max-w-7xl mx-auto sm:px-6 pt-4 pb-5 lg:py-10 grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-[auto_1fr_auto] gap-x-10 gap-y-4 lg:gap-y-8">
+        <div className="px-4 sm:px-0 lg:col-span-5 lg:self-end">
+          {isLoading ? (
+            <div className="h-16 lg:h-28 rounded-xl bg-[#091122] animate-pulse" />
+          ) : (
+            <h1 className="text-2xl sm:text-4xl lg:text-[2.75rem] font-extrabold text-white leading-snug lg:leading-tight text-balance">
+              {headline}
             </h1>
+          )}
+          <p className="mt-1.5 lg:mt-4 text-sm lg:text-lg text-slate-300 leading-relaxed">
+            {t('heroSubheadline')}
+          </p>
+        </div>
 
-            {/* Subtitle */}
-            <p className="text-slate-200 text-sm sm:text-lg max-w-2xl leading-relaxed mx-auto lg:mx-0 drop-shadow-[0_1px_8px_rgba(0,0,0,0.7)]">
-              {t('heroSubheadline')}
-            </p>
-
-            {/* Call to Actions */}
-            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-3 sm:gap-4 pt-1">
-              <button
-                onClick={onScrollToCatalog}
-                className="px-6 py-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm sm:text-base shadow-lg shadow-black/40 transition-all flex items-center gap-2 transform active:scale-95 cursor-pointer"
+        {isLoading || !product ? (
+          isLoading && (
+            <div
+              aria-busy="true"
+              className="lg:col-span-7 lg:row-span-2 lg:col-start-6 lg:row-start-1 aspect-[16/9] sm:aspect-[16/11] sm:rounded-2xl bg-[#091122] animate-pulse"
+            />
+          )
+        ) : (
+          <>
+            {/* Stage: the selected product */}
+            <div className="lg:col-span-7 lg:row-span-2 lg:col-start-6 lg:row-start-1 min-w-0">
+              <a
+                href={buildProductUrl(product)}
+                onClick={openProduct}
+                className={`block aspect-[16/9] sm:aspect-[16/11] overflow-hidden sm:rounded-2xl ${focusRing}`}
               >
-                <span>{t('catalogBtn')}</span>
-                <ArrowRight className={`w-4 h-4 ${isRtl ? 'rotate-180' : ''}`} />
-              </button>
-
-              <button
-                onClick={handleWhatsAppClick}
-                className="px-6 py-3.5 rounded-xl bg-[#061321]/85 backdrop-blur hover:bg-[#0A1E36] border border-green-500/40 hover:border-green-400 text-green-400 hover:text-green-300 font-bold text-sm sm:text-base transition-all flex items-center gap-2 cursor-pointer"
-              >
-                <MessageCircle className="w-5 h-5 text-green-400" />
-                <span>{t('orderWhatsApp')}</span>
-              </button>
+                <img
+                  key={product.id}
+                  src={product.images[0]}
+                  alt={product.name}
+                  width={1200}
+                  height={825}
+                  fetchPriority="high"
+                  className="w-full h-full object-cover"
+                />
+              </a>
             </div>
-          </div>
 
-          {/* Product price panel, styled like the Instagram product post */}
-          {featured && (
-            <div className="lg:col-span-5 w-full">
-              <div className="mx-auto lg:ms-auto lg:me-0 max-w-md bg-[#061321]/90 backdrop-blur-md rounded-2xl p-4 sm:p-5 border border-blue-800/70 shadow-2xl shadow-black/50">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-cyan-400 truncate">
-                    {featured.brand}{featured.isDigital ? '' : featured.processor ? ` • ${featured.processor}` : ''}
+            <div className="px-4 sm:px-0 lg:col-span-5 lg:row-start-2">
+              <a
+                href={buildProductUrl(product)}
+                onClick={openProduct}
+                className={`block text-base lg:text-xl font-bold text-white leading-snug line-clamp-2 hover:text-cyan-300 ${focusRing}`}
+              >
+                <bdi>{product.name}</bdi>
+              </a>
+              <div className="mt-1 flex flex-wrap items-baseline gap-x-3">
+                <span className="text-2xl lg:text-4xl font-extrabold text-cyan-400 tabular-nums whitespace-nowrap">
+                  {price(product.priceDZD)}
+                </span>
+                {hasRealDiscount(product) && (
+                  <span className="text-sm text-slate-400 line-through tabular-nums whitespace-nowrap">
+                    {price(product.originalPriceDZD ?? 0)}
                   </span>
-                  <span className="flex items-center gap-1 text-[11px] font-bold text-[#030A14] bg-amber-400 px-2.5 py-0.5 rounded-full flex-shrink-0">
-                    <Flame className="w-3.5 h-3.5" />
-                    {isRtl ? 'عرض مميز' : 'EN VEDETTE'}
-                  </span>
-                </div>
+                )}
+                {warranty && <span className="text-sm text-slate-300">{warranty}</span>}
+              </div>
 
-                <button
-                  type="button"
-                  onClick={() => onSelectProduct && onSelectProduct(featured)}
-                  className="block w-full text-start mt-2 text-base sm:text-lg font-extrabold text-white leading-snug line-clamp-2 hover:text-cyan-300 transition-colors cursor-pointer"
-                >
-                  {featured.name}
-                </button>
-
-                <div className="mt-2 flex items-end justify-between gap-3">
-                  <div className="flex-shrink-0">
-                    {hasRealDiscount(featured) && (
-                      <span className="text-xs text-slate-400 line-through block">
-                        {(featured.originalPriceDZD ?? 0).toLocaleString('fr-DZ')} {t('dzd')}
-                      </span>
-                    )}
-                    <span className="text-xl sm:text-3xl font-black text-cyan-400 tabular-nums whitespace-nowrap">
-                      {featured.priceDZD.toLocaleString('fr-DZ')} {t('dzd')}
-                    </span>
-                  </div>
-                  <div dir="auto" className="min-w-0 text-[11px] text-slate-300 text-end line-clamp-2">
-                    {featured.isDigital
-                      ? [licenseTypeLabel(featured.digitalDetails?.licenseType, language), durationLabel(featured.digitalDetails?.duration, language)].filter(Boolean).join(' • ')
-                      : [featured.ram, featured.storage].filter(Boolean).join(' • ')}
-                  </div>
-                </div>
-
-                <div className="mt-4 flex items-center gap-2">
-                  {onOrderProduct && isOrderable(featured) && (
-                    <button
-                      type="button"
-                      onClick={() => onOrderProduct(featured)}
-                      className="flex-1 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
-                    >
-                      <ShoppingBag className="w-4 h-4" />
-                      <span>{isRtl ? 'اطلب الآن' : 'Commander'}</span>
-                    </button>
-                  )}
+              <div className="mt-3 lg:mt-5 flex gap-2.5 lg:max-w-md">
+                {isOrderable(product) && (
                   <button
                     type="button"
-                    onClick={() => onSelectProduct && onSelectProduct(featured)}
-                    className="px-4 py-2.5 rounded-xl bg-blue-950/70 hover:bg-blue-900 text-cyan-300 border border-blue-800/60 text-sm font-bold cursor-pointer transition-all"
+                    onClick={() => onOrderProduct(product)}
+                    className={`flex-1 min-h-12 px-5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-base font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors ${focusRing}`}
                   >
-                    {t('viewDetails')}
+                    <ShoppingBag className="w-5 h-5" />
+                    <span>{isAr ? 'اطلب الآن' : 'Commander'}</span>
                   </button>
-                </div>
-
-                {featuredProducts.length > 1 && (
-                  <div className="mt-4 flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setActiveIndex((prev) => (prev - 1 + featuredProducts.length) % featuredProducts.length)
-                      }
-                      className="p-1.5 rounded-lg bg-[#030A14]/70 hover:bg-blue-950 text-slate-300 hover:text-cyan-400 border border-blue-900/60 cursor-pointer"
-                      title={isRtl ? 'السابق' : 'Précédent'}
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                    <div className="flex items-center gap-1.5">
-                      {featuredProducts.map((p, i) => (
-                        <button
-                          key={p.id ?? i}
-                          type="button"
-                          onClick={() => setActiveIndex(i)}
-                          aria-label={`${i + 1}/${featuredProducts.length}`}
-                          className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                            i === activeIndex ? 'w-6 bg-cyan-400' : 'w-1.5 bg-slate-500/70 hover:bg-slate-300'
-                          }`}
-                        />
-                      ))}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setActiveIndex((prev) => (prev + 1) % featuredProducts.length)}
-                      className="p-1.5 rounded-lg bg-[#030A14]/70 hover:bg-blue-950 text-slate-300 hover:text-cyan-400 border border-blue-900/60 cursor-pointer"
-                      title={isRtl ? 'التالي' : 'Suivant'}
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                  </div>
                 )}
+                <a
+                  href={whatsappHref()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => trackContact('whatsapp', product.name)}
+                  className={`min-h-12 px-4 rounded-xl border border-green-500/50 hover:border-green-400 text-green-400 text-base font-bold flex items-center justify-center gap-2 transition-colors ${focusRing}`}
+                >
+                  <MessageCircle className="w-5 h-5" />
+                  <span>{isAr ? 'واتساب' : 'WhatsApp'}</span>
+                </a>
               </div>
-            </div>
-          )}
-        </div>
 
-        {/* Mini Trust Badges */}
-        <div className="pt-4 grid grid-cols-3 gap-3 border-t border-blue-900/50">
-          <div className="text-center lg:text-start">
-            <div className="flex items-center justify-center lg:justify-start gap-1.5 text-cyan-400 font-black text-sm sm:text-lg">
-              <Truck className="w-4 h-4 text-blue-400 flex-shrink-0" />
-              <span>{isRtl ? '69 ولاية' : '69 Wilayas'}</span>
+              <button
+                type="button"
+                onClick={onScrollToCatalog}
+                className={`hidden lg:inline-block mt-5 text-sm font-bold text-cyan-400 hover:text-cyan-300 underline underline-offset-4 cursor-pointer ${focusRing}`}
+              >
+                {t('catalogBtn')} ({catalogProducts.length})
+              </button>
             </div>
-            <div className="text-slate-300 text-[11px] sm:text-xs mt-0.5">{t('statWilayasDesc')}</div>
-          </div>
 
-          <div className="text-center lg:text-start">
-            <div className="flex items-center justify-center lg:justify-start gap-1.5 text-cyan-400 font-black text-sm sm:text-lg">
-              <ShieldCheck className="w-4 h-4 text-cyan-400 flex-shrink-0" />
-              <span>{isRtl ? 'أصلي ومضمون 100%' : '100% Certifié'}</span>
-            </div>
-            <div className="text-slate-300 text-[11px] sm:text-xs mt-0.5">{t('statOriginalDesc')}</div>
-          </div>
-
-          <div className="text-center lg:text-start">
-            <div className="flex items-center justify-center lg:justify-start gap-1.5 text-cyan-400 font-black text-sm sm:text-lg">
-              <Headphones className="w-4 h-4 text-blue-400 flex-shrink-0" />
-              <span>{isRtl ? 'دعم 7/7 أيام' : 'SAV 7j/7'}</span>
-            </div>
-            <div className="text-slate-300 text-[11px] sm:text-xs mt-0.5">{t('statSupportDesc')}</div>
-          </div>
-        </div>
+            {/* One thumbnail per category: tap to put it on the stage */}
+            {stage.length > 1 && (
+              <div className="px-4 sm:px-0 lg:col-span-7 lg:col-start-6 lg:row-start-3 lg:-mt-5 grid grid-cols-4 gap-2 sm:gap-3">
+                {stage.map((p) => {
+                  const isActive = p.id === product.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      aria-pressed={isActive}
+                      aria-label={p.name}
+                      onClick={() => setSelectedId(p.id)}
+                      className={`min-w-0 text-center cursor-pointer rounded-lg ${focusRing}`}
+                    >
+                      <img
+                        src={p.images[0]}
+                        alt=""
+                        className={`w-full aspect-[16/10] object-cover rounded-lg border-2 ${
+                          isActive ? 'border-cyan-400' : 'border-transparent opacity-70 hover:opacity-100'
+                        }`}
+                      />
+                      <span
+                        className={`block mt-1 text-[11px] sm:text-sm font-bold truncate ${
+                          isActive ? 'text-white' : 'text-slate-400'
+                        }`}
+                      >
+                        {categoryName(p.category) || p.brand}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
       </div>
     </section>
   );

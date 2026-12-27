@@ -49,6 +49,8 @@ import { NotFoundPage } from './components/NotFoundPage';
 import { ProductUnavailable } from './components/ProductUnavailable';
 import { onCategoriesChange } from './utils/categoryRegistry';
 import { isPlainLeftClick } from './utils/linkClick';
+import { categoriesWithProducts } from './utils/storefront';
+import { INITIAL_PRODUCTS } from './data/initialProducts';
 
 type SortOption = 'default' | 'newest' | 'price_asc' | 'price_desc' | 'promo';
 
@@ -366,6 +368,10 @@ const StorefrontContent: React.FC = () => {
     sortBy
   ]);
 
+  // First visit: until the live catalogue answers, `products` is still the built-in
+  // demo list (laptops the shop may not sell). Show placeholders instead.
+  const isShowingDemoCatalogue = catalogStatus === 'loading' && products === INITIAL_PRODUCTS;
+
   const handleAdminClick = () => {
     if (isAdminAuthenticated) {
       setIsAdminViewOpen(true);
@@ -379,7 +385,7 @@ const StorefrontContent: React.FC = () => {
   }
 
   // Quick Department Cards (categories marked "featured" in the admin panel)
-  const departmentCards = activeCategories
+  const departmentCards = categoriesWithProducts(activeCategories, catalogProducts)
     .filter(c => c.featured)
     .map(c => ({
       id: c.id,
@@ -437,7 +443,7 @@ const StorefrontContent: React.FC = () => {
 
       {/* Header */}
       <Header
-        onOpenAdmin={handleAdminClick}
+        isLoading={isShowingDemoCatalogue}
         onOpenTracking={() => setIsTrackingOpen(true)}
         onOpenContact={() => setIsContactOpen(true)}
         searchQuery={searchQuery}
@@ -498,8 +504,9 @@ const StorefrontContent: React.FC = () => {
         )
       ) : (
         <>
-          {/* Dynamic Futuristic Hero */}
+          {/* Entry screen: what the shop sells, one product, order button */}
           <Hero
+            isLoading={isShowingDemoCatalogue}
             onScrollToCatalog={scrollToCatalog}
             onSelectProduct={handleOpenProductPage}
             onOrderProduct={(prod) => {
@@ -509,7 +516,9 @@ const StorefrontContent: React.FC = () => {
           />
 
           {/* Visual Department Bento Grid */}
-          <section className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-8 pb-2">
+          {/* On phones the header ribbon and the stage thumbnails already list the categories. */}
+          {!isShowingDemoCatalogue && departmentCards.length > 0 && (
+          <section className="hidden sm:block max-w-7xl w-full mx-auto px-4 sm:px-6 pt-8 pb-2">
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
               {departmentCards.map(dept => {
                 const Icon = dept.icon;
@@ -551,9 +560,10 @@ const StorefrontContent: React.FC = () => {
               })}
             </div>
           </section>
+          )}
 
           {/* Main Catalog View */}
-          <section ref={catalogRef} className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 min-h-screen">
+          <section ref={catalogRef} className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-8 min-h-screen">
             {/* Catalog Header & Sorting Toolbar */}
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-blue-900/30">
               <div>
@@ -682,7 +692,13 @@ const StorefrontContent: React.FC = () => {
 
               {/* Products Grid */}
               <div className="lg:col-span-9">
-                {filteredProducts.length === 0 ? (
+                {isShowingDemoCatalogue ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5" aria-busy="true">
+                    {[0, 1, 2].map((i) => (
+                      <div key={i} className="h-80 rounded-2xl bg-[#091122] animate-pulse" />
+                    ))}
+                  </div>
+                ) : filteredProducts.length === 0 ? (
                   <div className="bg-[#091122] rounded-3xl border border-blue-900/40 p-12 text-center space-y-4">
                     <div className="w-16 h-16 rounded-2xl bg-blue-950/60 border border-blue-900/50 flex items-center justify-center mx-auto text-slate-500">
                       <Frown className="w-8 h-8" />
