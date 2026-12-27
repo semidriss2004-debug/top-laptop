@@ -35,6 +35,7 @@ import {
   newStockOpId,
   newOrderIdempotencyKey,
   mergeOrdersById,
+  hasReceivedCloudCatalogue,
   idbGet,
   idbSet,
   safeLocalStorageSet,
@@ -184,6 +185,8 @@ interface StoreContextType {
   saveCategories: (list: CategoryDef[]) => Promise<{ ok: boolean; error?: string }>;
   /** Products shown in listings and search (discontinued products excluded). */
   catalogProducts: Product[];
+  /** Whether the live store data has arrived in this tab ('unavailable': the last try failed). */
+  catalogStatus: CatalogStatus;
   setProductDiscontinued: (productId: string, discontinued: boolean) => Promise<{ ok: boolean; error?: string }>;
   deleteOrder: (orderId: string) => Promise<{ ok: boolean; error?: string; entries?: RecycleBinEntry[] }>;
   fetchRecycleBin: () => Promise<{ ok: boolean; error?: string; entries?: RecycleBinEntry[] }>;
@@ -258,6 +261,8 @@ interface StoreContextType {
   ) => Promise<{ ok: true; customer: CustomerRecord } | { ok: false; errors: string[] }>;
   deleteCustomerRecord: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
 }
+
+export type CatalogStatus = 'loading' | 'ready' | 'unavailable';
 
 const StoreContext = createContext<StoreContextType | undefined>(undefined);
 
@@ -530,8 +535,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCustomersDbSource(res.source);
   }, []);
 
+  const [catalogStatus, setCatalogStatus] = useState<CatalogStatus>('loading');
+
   const refreshFromCloud = React.useCallback(async () => {
     const remote = await fetchAllCloudAndLocalState(true);
+    setCatalogStatus(hasReceivedCloudCatalogue() ? 'ready' : 'unavailable');
     if (Array.isArray(remote.products)) {
       setProducts(remote.products);
     }
@@ -1810,6 +1818,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updateOrderStatus,
         deleteOrder,
         catalogProducts,
+        catalogStatus,
         categories,
         activeCategories,
         saveCategories,

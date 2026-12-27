@@ -12,6 +12,8 @@ import { isOrderable } from './stockAvailability';
 
 export const SITE_ORIGIN = 'https://www.toplaptop.store';
 
+const INDEXABLE_ROBOTS = 'index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1';
+
 const DEFAULT_TITLES: Record<Language, (brand: string) => string> = {
   fr: (brand) => `${brand} | Ordinateurs Portables, Composants & Accessoires en Algérie`,
   ar: (brand) => `${brand} | أجهزة الكمبيوتر المحمولة، المكونات والملحقات في الجزائر`,
@@ -451,9 +453,27 @@ export interface SeoInput {
   isPrivateOverlay?: boolean;
 }
 
-export function updateSeoMetadata(input: SeoInput): void {
-  if (typeof document === 'undefined') return;
+export interface SeoMetaTag {
+  attribute: 'name' | 'property';
+  key: string;
+  /** null removes the tag. */
+  content: string | null;
+}
 
+export interface SeoHead {
+  title: string;
+  lang: 'ar' | 'fr';
+  dir: 'rtl' | 'ltr';
+  canonical: string;
+  metas: SeoMetaTag[];
+  jsonLd: Record<string, unknown> | null;
+}
+
+/**
+ * Works out every head tag of a page without touching the document, so the
+ * browser and the server (netlify/functions/product-page.mts) give the same tags.
+ */
+export function buildSeoHead(input: SeoInput): SeoHead {
   const {
     product,
     allProducts,
@@ -520,6 +540,10 @@ export function updateSeoMetadata(input: SeoInput): void {
   };
 
   const graphNodes: Record<string, unknown>[] = [storeSchemaNode];
+  const metas: SeoMetaTag[] = [];
+  const setMeta = (attribute: 'name' | 'property', key: string, content: string | null) => {
+    metas.push({ attribute, key, content });
+  };
 
   if (product) {
     const slug = buildProductSlug(product, allProducts);
@@ -595,21 +619,21 @@ export function updateSeoMetadata(input: SeoInput): void {
       ],
     });
 
-    upsertMeta('property', 'product:price:amount', String(Number(product.priceDZD)));
-    upsertMeta('property', 'product:price:currency', 'DZD');
-    upsertMeta(
+    setMeta('property', 'product:price:amount', String(Number(product.priceDZD)));
+    setMeta('property', 'product:price:currency', 'DZD');
+    setMeta(
       'property',
       'product:availability',
       toOpenGraphAvailability(product)
     );
-    upsertMeta('property', 'product:condition', product.condition === 'new' ? 'new' : 'used');
-    upsertMeta('property', 'product:brand', product.brand);
+    setMeta('property', 'product:condition', product.condition === 'new' ? 'new' : 'used');
+    setMeta('property', 'product:brand', product.brand);
   } else {
-    removeMeta('property', 'product:price:amount');
-    removeMeta('property', 'product:price:currency');
-    removeMeta('property', 'product:availability');
-    removeMeta('property', 'product:condition');
-    removeMeta('property', 'product:brand');
+    setMeta('property', 'product:price:amount', null);
+    setMeta('property', 'product:price:currency', null);
+    setMeta('property', 'product:availability', null);
+    setMeta('property', 'product:condition', null);
+    setMeta('property', 'product:brand', null);
 
     if (isNotFound) {
       title = isArabic
@@ -715,56 +739,82 @@ export function updateSeoMetadata(input: SeoInput): void {
     ? 'noindex,nofollow'
     : isNotFound
     ? 'noindex,follow'
-    : 'index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1';
+    : INDEXABLE_ROBOTS;
 
-  if (document.title !== title) {
-    document.title = title;
-  }
-  const targetLang = isArabic ? 'ar' : 'fr';
-  const targetDir = isArabic ? 'rtl' : 'ltr';
-  if (document.documentElement.lang !== targetLang) {
-    document.documentElement.lang = targetLang;
-  }
-  if (document.documentElement.dir !== targetDir) {
-    document.documentElement.dir = targetDir;
-  }
-
-  upsertMeta('name', 'description', description);
-  upsertMeta('name', 'robots', robotsPolicy);
-  upsertMeta(
+  setMeta('name', 'description', description);
+  setMeta('name', 'robots', robotsPolicy);
+  setMeta(
     'name',
     'googlebot',
     isAdminView || isPrivateOverlay || isNotFound ? robotsPolicy : 'index,follow,max-image-preview:large'
   );
 
   // Open Graph
-  upsertMeta('property', 'og:type', pageType);
-  upsertMeta('property', 'og:site_name', brandName);
-  upsertMeta('property', 'og:title', title);
-  upsertMeta('property', 'og:description', description);
-  upsertMeta('property', 'og:url', canonical);
-  upsertMeta('property', 'og:image', ogImage);
-  upsertMeta('property', 'og:image:alt', ogImageAlt);
-  upsertMeta('property', 'og:locale', locale);
-  upsertMeta('property', 'og:locale:alternate', alternateLocale);
+  setMeta('property', 'og:type', pageType);
+  setMeta('property', 'og:site_name', brandName);
+  setMeta('property', 'og:title', title);
+  setMeta('property', 'og:description', description);
+  setMeta('property', 'og:url', canonical);
+  setMeta('property', 'og:image', ogImage);
+  setMeta('property', 'og:image:alt', ogImageAlt);
+  setMeta('property', 'og:locale', locale);
+  setMeta('property', 'og:locale:alternate', alternateLocale);
 
   // Twitter Cards
-  upsertMeta('name', 'twitter:card', 'summary_large_image');
-  upsertMeta('name', 'twitter:title', title);
-  upsertMeta('name', 'twitter:description', description);
-  upsertMeta('name', 'twitter:image', ogImage);
-  upsertMeta('name', 'twitter:image:alt', ogImageAlt);
+  setMeta('name', 'twitter:card', 'summary_large_image');
+  setMeta('name', 'twitter:title', title);
+  setMeta('name', 'twitter:description', description);
+  setMeta('name', 'twitter:image', ogImage);
+  setMeta('name', 'twitter:image:alt', ogImageAlt);
 
-  upsertCanonical(canonical);
-  upsertJsonLd(
-    'top-laptop-seo-jsonld',
-    isAdminView
+  return {
+    title,
+    lang: isArabic ? 'ar' : 'fr',
+    dir: isArabic ? 'rtl' : 'ltr',
+    canonical,
+    metas,
+    jsonLd: isAdminView
       ? null
       : {
           '@context': 'https://schema.org',
           '@graph': graphNodes,
-        }
-  );
+        },
+  };
+}
+
+export function updateSeoMetadata(input: SeoInput): void {
+  if (typeof document === 'undefined') return;
+
+  const head = buildSeoHead(input);
+  if (document.title !== head.title) {
+    document.title = head.title;
+  }
+  if (document.documentElement.lang !== head.lang) {
+    document.documentElement.lang = head.lang;
+  }
+  if (document.documentElement.dir !== head.dir) {
+    document.documentElement.dir = head.dir;
+  }
+  for (const meta of head.metas) {
+    if (meta.content === null) removeMeta(meta.attribute, meta.key);
+    else upsertMeta(meta.attribute, meta.key, meta.content);
+  }
+  upsertCanonical(head.canonical);
+  upsertJsonLd('top-laptop-seo-jsonld', head.jsonLd);
+}
+
+/**
+ * While a product is still loading (or the store data could not be read), the
+ * page keeps its own address as canonical and stays indexable. It must never
+ * point to the home page or say "not found" before the catalogue has answered.
+ */
+export function markProductPagePending(routeParam: string): void {
+  if (typeof document === 'undefined') return;
+  const url = absoluteUrl(`/product/${encodeURIComponent(routeParam)}`);
+  upsertCanonical(url);
+  upsertMeta('property', 'og:url', url);
+  upsertMeta('name', 'robots', INDEXABLE_ROBOTS);
+  upsertMeta('name', 'googlebot', 'index,follow,max-image-preview:large');
 }
 
 /** A 13-digit barcode whose last digit matches the standard GTIN check digit. */
