@@ -538,6 +538,14 @@ export function safeLocalStorageSet(storageKey: string, value: unknown): void {
   }
 }
 
+// True once the store has answered with its catalogue in this tab. Until then a
+// missing product means "not loaded yet", never "does not exist".
+let cloudCatalogueReceived = false;
+
+export function hasReceivedCloudCatalogue(): boolean {
+  return cloudCatalogueReceived;
+}
+
 let activeHydrationPromise: Promise<Partial<Record<StoreKey, any>>> | null = null;
 
 export function fetchAllCloudAndLocalState(force = false): Promise<Partial<Record<StoreKey, any>>> {
@@ -596,6 +604,7 @@ export function fetchAllCloudAndLocalState(force = false): Promise<Partial<Recor
         if (contentType.includes('application/json')) {
           const payload = await res.json();
           if (payload && payload.ok && payload.data && typeof payload.data === 'object') {
+            cloudCatalogueReceived = true;
             if (sentKey && payload.authorized === false) {
               clearCloudSession(true);
             }

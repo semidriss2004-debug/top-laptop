@@ -22,7 +22,6 @@ import { Product, Order } from './types';
 import { trackPageView } from './utils/metaPixel';
 import {
   buildCategoryUrl,
-  findProductByRouteParam,
   getCategoryParamFromLocation,
   getProductParamFromLocation,
   isUnknownLocationPath,
@@ -31,7 +30,9 @@ import {
   pushProductRoute,
 } from './utils/productRouting';
 import { getCategoryLabel } from './utils/productRecommendations';
-import { updateSeoMetadata } from './utils/seo';
+import { markProductPagePending, updateSeoMetadata } from './utils/seo';
+import { readInitialProduct } from './utils/initialProduct';
+import { getProductRouteState, resolveRouteProduct } from './utils/productRouteState';
 import { buildSearchIndex, matchesKeywords, splitSearchKeywords } from './utils/searchSuggestions';
 import {
   Laptop,
@@ -45,6 +46,7 @@ import {
 import { hasRealDiscount } from './utils/pricing';
 import { useBackButtonClose } from './utils/backButton';
 import { NotFoundPage } from './components/NotFoundPage';
+import { ProductUnavailable } from './components/ProductUnavailable';
 import { onCategoriesChange } from './utils/categoryRegistry';
 import { isPlainLeftClick } from './utils/linkClick';
 
@@ -52,7 +54,16 @@ type SortOption = 'default' | 'newest' | 'price_asc' | 'price_desc' | 'promo';
 
 const StorefrontContent: React.FC = () => {
   // `products` includes discontinued items (their URLs stay live); listings use the catalogue.
-  const { products, catalogProducts, activeCategories, isAdminAuthenticated, settings, deliveryCompanies } = useStore();
+  const {
+    products,
+    catalogProducts,
+    catalogStatus,
+    refreshFromCloud,
+    activeCategories,
+    isAdminAuthenticated,
+    settings,
+    deliveryCompanies,
+  } = useStore();
   const { addToCart, isCartOpen, setIsCartOpen } = useCart();
   const { t, language } = useLanguage();
   const { activeTheme, previewThemeId, stopPreview, setTheme } = useTheme();
@@ -104,9 +115,7 @@ const StorefrontContent: React.FC = () => {
     const timer = setTimeout(() => setIsUnknownSettled(true), 1500);
     return () => clearTimeout(timer);
   }, [isUnknownRoute]);
-  const [isHydratingRoute, setIsHydratingRoute] = useState<boolean>(() =>
-    Boolean(getProductParamFromLocation())
-  );
+  const [isCatalogSlow, setIsCatalogSlow] = useState(false);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
   const [isTrackingOpen, setIsTrackingOpen] = useState(false);
@@ -161,29 +170,45 @@ const StorefrontContent: React.FC = () => {
   }, []);
 
   const activeProduct = useMemo(
-    () => findProductByRouteParam(products, routeProductParam),
-    [products, routeProductParam]
+    () =>
+      resolveRouteProduct({
+        products,
+        initialProduct: readInitialProduct(),
+        routeParam: routeProductParam,
+        catalogStatus,
+      }),
+    [products, routeProductParam, catalogStatus]
   );
+  const productRouteState = getProductRouteState({
+    routeParam: routeProductParam,
+    hasProduct: Boolean(activeProduct),
+    catalogStatus,
+    isSlow: isCatalogSlow,
+  });
 
-  // Allow brief cloud/IndexedDB hydration window when opening a direct /product/:slug link
+  // On a very slow connection, offer a retry instead of an endless loading screen.
+  const isProductPending = productRouteState === 'loading' || productRouteState === 'unavailable';
   useEffect(() => {
-    if (!routeProductParam || activeProduct) {
-      setIsHydratingRoute(false);
-      return;
-    }
-    setIsHydratingRoute(true);
-    const timer = setTimeout(() => setIsHydratingRoute(false), 1200);
+    setIsCatalogSlow(false);
+    if (!isProductPending) return;
+    const timer = setTimeout(() => setIsCatalogSlow(true), 15000);
     return () => clearTimeout(timer);
-  }, [routeProductParam, activeProduct]);
+  }, [routeProductParam, isProductPending]);
 
   // Synchronize dynamic SEO metadata, Canonical URLs, Open Graph/Twitter cards, and Schema.org JSON-LD
   useEffect(() => {
+    // The catalogue has not answered yet: keep the page indexable under its own
+    // address. "Not found" is only said once the live catalogue has arrived.
+    if (isProductPending && routeProductParam && !isAdminViewOpen) {
+      markProductPagePending(routeProductParam);
+      return;
+    }
     const activeCat: Product['category'] | null =
       !routeProductParam && !isUnknownRoute && selectedCategory !== 'all'
         ? (selectedCategory as Product['category'])
         : null;
     const isNotFound =
-      (isUnknownRoute && isUnknownSettled) || Boolean(routeProductParam && !isHydratingRoute && !activeProduct);
+      (isUnknownRoute && isUnknownSettled) || productRouteState === 'not-found';
     const isPrivateOverlay = Boolean(
       isAdminLoginOpen || isCheckoutOpen || isCartOpen || isTrackingOpen || confirmedOrder
     );
@@ -207,7 +232,8 @@ const StorefrontContent: React.FC = () => {
     routeProductParam,
     isUnknownRoute,
     isUnknownSettled,
-    isHydratingRoute,
+    isProductPending,
+    productRouteState,
     language,
     settings,
     deliveryCompanies,
@@ -441,7 +467,7 @@ const StorefrontContent: React.FC = () => {
             onSelectProduct={handleOpenProductPage}
             onOrderNow={() => setIsCheckoutOpen(true)}
           />
-        ) : isHydratingRoute ? (
+        ) : productRouteState === 'loading' ? (
           <div className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-16">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 animate-pulse">
               <div className="lg:col-span-6 aspect-[16/11] rounded-3xl bg-[#091122] border border-blue-900/40" />
@@ -454,6 +480,13 @@ const StorefrontContent: React.FC = () => {
               </div>
             </div>
           </div>
+        ) : productRouteState === 'unavailable' ? (
+          <ProductUnavailable
+            onRetry={() => {
+              setIsCatalogSlow(false);
+              refreshFromCloud().catch(() => {});
+            }}
+          />
         ) : (
           <NotFoundPage kind="product" onGoHome={handleGoHome} />
         )
