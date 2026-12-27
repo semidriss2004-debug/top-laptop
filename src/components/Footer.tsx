@@ -16,7 +16,8 @@ import {
   MessageCircle 
 } from 'lucide-react';
 import { isPlainLeftClick } from '../utils/linkClick';
-import { buildCategoryUrl } from '../utils/productRouting';
+import { buildCategoryUrl, buildPolicyUrl } from '../utils/productRouting';
+import { POLICIES, POLICIES_CONFIRMED, POLICY_IDS } from '../data/policies';
 
 interface FooterProps {
   onOpenAdmin: () => void;
@@ -155,16 +156,18 @@ export const Footer: React.FC<FooterProps> = ({
                   {siteConfig.phone}
                 </a>
               </div>
-              <div className="flex items-center gap-2.5">
-                <Mail className="w-4 h-4 text-indigo-400 flex-shrink-0" />
-                <a
-                  href={`mailto:${siteConfig.email}`}
-                  onClick={() => trackContact('email', siteConfig.email)}
-                  className="hover:text-cyan-300 transition-colors"
-                >
-                  {siteConfig.email}
-                </a>
-              </div>
+              {siteConfig.email && (
+                <div className="flex items-center gap-2.5">
+                  <Mail className="w-4 h-4 text-indigo-400 flex-shrink-0" />
+                  <a
+                    href={`mailto:${siteConfig.email}`}
+                    onClick={() => trackContact('email', siteConfig.email)}
+                    className="hover:text-cyan-300 transition-colors"
+                  >
+                    {siteConfig.email}
+                  </a>
+                </div>
+              )}
               <div className="flex items-center gap-2.5 text-green-400">
                 <MessageCircle className="w-4 h-4 flex-shrink-0" />
                 <a
@@ -189,6 +192,16 @@ export const Footer: React.FC<FooterProps> = ({
           </div>
 
         </div>
+
+        {POLICIES_CONFIRMED && (
+          <nav className="mt-8 flex flex-wrap gap-x-5 gap-y-2">
+            {POLICY_IDS.map((id) => (
+              <a key={id} href={buildPolicyUrl(id)} className="hover:text-cyan-300 transition-colors">
+                {POLICIES[id][language].title}
+              </a>
+            ))}
+          </nav>
+        )}
 
         {/* Bottom bar */}
         <div className="mt-10 pt-6 border-t border-blue-950/80 flex flex-col sm:flex-row items-center justify-between gap-4 text-slate-500 text-[11px]">

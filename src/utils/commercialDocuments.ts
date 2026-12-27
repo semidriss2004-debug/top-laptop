@@ -12,7 +12,7 @@ import {
   ReceiptPaymentMethod,
   StoreSettings,
 } from '../types';
-import { DEFAULT_SITE_CONFIG } from '../config/siteConfig';
+import { DEFAULT_SITE_CONFIG, workingEmail } from '../config/siteConfig';
 
 export const DOC_TYPE_PREFIX_DEFAULTS: Record<CommercialDocType, string> = {
   bl: 'BL',
@@ -112,7 +112,7 @@ export function createDefaultDocumentSettings(storeSettings?: Partial<StoreSetti
     logoDataUrl: '',
     address: storeSettings?.storeAddress || DEFAULT_SITE_CONFIG.address,
     phone: storeSettings?.contactPhone || storeSettings?.whatsappNumber || DEFAULT_SITE_CONFIG.phone,
-    email: storeSettings?.contactEmail || DEFAULT_SITE_CONFIG.email,
+    email: workingEmail(storeSettings?.contactEmail),
     rc: storeSettings?.tradeRegisterRC || '',
     nif: storeSettings?.taxNumberNIF || '',
     nis: '',
@@ -1131,7 +1131,7 @@ export async function downloadCommercialDocumentPdf(
   ctx.fillStyle = '#475569';
   ctx.font = `500 17px ${fontFamily}`;
   ctx.fillText(company.address || '', companyTextX, y + 52);
-  ctx.fillText(`Tél: ${company.phone || ''}  |  Email: ${company.email || ''}`, companyTextX, y + 76);
+  ctx.fillText(`Tél: ${company.phone || ''}${workingEmail(company.email) ? `  |  Email: ${workingEmail(company.email)}` : ''}`, companyTextX, y + 76);
 
   if (doc.type === 'facture' || doc.type === 'proforma') {
     ctx.fillStyle = '#64748b';

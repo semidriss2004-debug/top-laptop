@@ -27,14 +27,35 @@ export const DEFAULT_SITE_CONFIG: SiteContactConfig = {
   phone: '0557526420',
   whatsappNumber: '0557526420',
   whatsappUrl: 'https://wa.me/213557526420',
-  email: 'contact@toplaptop-dz.com',
+  email: '',
   address: '15 Rue Didouche Mourad, Alger Centre, Alger, Algérie',
   facebook: 'https://facebook.com/toplaptop.dz',
   instagram: 'https://instagram.com/toplaptop.dz',
   tiktok: 'https://tiktok.com/@toplaptop.dz',
-  youtube: 'https://youtube.com/@toplaptopdz',
+  youtube: '',
   linkedin: 'https://linkedin.com/company/top-laptop-dz',
 };
+
+/**
+ * Contacts saved in the store settings that lead nowhere: the e-mail domain does not
+ * exist and the YouTube channel answers 404 (checked 27 Dec 2026). They stay hidden
+ * from customers until a working one is saved in the admin panel.
+ */
+const DEAD_EMAIL = /@toplaptop-dz\.com$/i;
+const DEAD_YOUTUBE = /youtube\.com\/@toplaptopdz\/?$/i;
+
+export function workingEmail(email: string | null | undefined): string {
+  const value = (email ?? '').trim();
+  return DEAD_EMAIL.test(value) ? '' : value;
+}
+
+function withoutDeadContacts(cfg: SiteContactConfig): SiteContactConfig {
+  return {
+    ...cfg,
+    email: workingEmail(cfg.email),
+    youtube: DEAD_YOUTUBE.test(cfg.youtube) ? '' : cfg.youtube,
+  };
+}
 
 function sanitizeSocialField(val: unknown, fallback: string): string {
   if (typeof val !== 'string') return fallback;
@@ -167,7 +188,7 @@ export function getEffectiveSiteConfig(settings?: Partial<StoreSettings> | null)
   const persisted = loadPersistedSiteConfig();
 
   if (!settings) {
-    return persisted || DEFAULT_SITE_CONFIG;
+    return withoutDeadContacts(persisted || DEFAULT_SITE_CONFIG);
   }
 
   const phone =
@@ -183,7 +204,7 @@ export function getEffectiveSiteConfig(settings?: Partial<StoreSettings> | null)
 
   const social = settings.socialLinks;
 
-  return {
+  return withoutDeadContacts({
     storeName: (settings.storeName && settings.storeName.trim()) || persisted?.storeName || DEFAULT_SITE_CONFIG.storeName,
     phone,
     whatsappNumber,
@@ -217,7 +238,7 @@ export function getEffectiveSiteConfig(settings?: Partial<StoreSettings> | null)
         ? sanitizeSocialField(social.linkedin, '')
         : persisted?.linkedin ?? DEFAULT_SITE_CONFIG.linkedin,
     updatedAt: persisted?.updatedAt,
-  };
+  });
 }
 
 export function siteConfigToStoreSettingsPatch(cfg: SiteContactConfig): Partial<StoreSettings> {

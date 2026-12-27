@@ -57,7 +57,7 @@ import {
 } from "../lib/orders.mts";
 import { INITIAL_PRODUCTS } from "../../src/data/initialProducts.ts";
 import { INITIAL_DELIVERY_COMPANIES } from "../../src/data/initialDeliveryCompanies.ts";
-import { INITIAL_69_WILAYAS } from "../../src/data/wilayas69.ts";
+import { withOfficialWilayas } from "../../src/data/wilayas.ts";
 
 const STORE_NAME = "top-laptop-store";
 const ALLOWED_KEYS = [
@@ -994,7 +994,7 @@ async function handlePlaceOrder(
   const companies =
     listValue<DeliveryCompanyRecord>(companiesRaw) ??
     (INITIAL_DELIVERY_COMPANIES as unknown as DeliveryCompanyRecord[]);
-  const wilayas = listValue<WilayaRecord>(wilayasRaw) ?? (INITIAL_69_WILAYAS as unknown as WilayaRecord[]);
+  const wilayas = withOfficialWilayas(listValue<WilayaRecord>(wilayasRaw)) as unknown as WilayaRecord[];
 
   const outcome = await casUpdate<PlaceOrderOutcome>(
     store as unknown as CasCapableStore,
