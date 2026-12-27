@@ -23,7 +23,6 @@ import {
   ShoppingCart, 
   Search, 
   Languages, 
-  ShieldCheck, 
   Menu, 
   X, 
   Sparkles,
@@ -34,9 +33,11 @@ import {
 import { useBackButtonClose } from '../utils/backButton';
 import { isPlainLeftClick } from '../utils/linkClick';
 import { buildCategoryUrl } from '../utils/productRouting';
+import { categoriesWithProducts } from '../utils/storefront';
 
 interface HeaderProps {
-  onOpenAdmin: () => void;
+  /** The live catalogue has not arrived yet: do not list the demo categories. */
+  isLoading?: boolean;
   onOpenTracking: () => void;
   onOpenContact?: () => void;
   searchQuery: string;
@@ -52,7 +53,7 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({
-  onOpenAdmin,
+  isLoading = false,
   onOpenTracking,
   onOpenContact,
   searchQuery,
@@ -70,7 +71,10 @@ export const Header: React.FC<HeaderProps> = ({
   const { totalItemsCount, setIsCartOpen } = useCart();
   const { activeTheme } = useTheme();
   const { catalogProducts: products, settings, activeCategories } = useStore();
-  const menuCategories = activeCategories.filter((c) => c.showInMenu);
+  const menuCategories = isLoading
+    ? []
+    : categoriesWithProducts(activeCategories, products).filter((c) => c.showInMenu);
+  const hasUsedProducts = !isLoading && products.some((p) => p.condition === 'used');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   useBackButtonClose(mobileMenuOpen, () => setMobileMenuOpen(false));
 
@@ -299,19 +303,6 @@ export const Header: React.FC<HeaderProps> = ({
                 )}
               </span>
             </button>
-
-            <span className="text-slate-600">|</span>
-
-            {/* Admin Portal Shortcut */}
-            <button
-              onClick={onOpenAdmin}
-              aria-label={t('adminPortal')}
-              title={t('adminPortal')}
-              className="flex items-center gap-1 text-slate-400 hover:text-cyan-400 transition-colors cursor-pointer"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-blue-400 flex-shrink-0" />
-              <span className="hidden sm:inline">{t('adminPortal')}</span>
-            </button>
           </div>
         </div>
       </div>
@@ -457,7 +448,7 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span>{t('catAll')}</span>
-            <span className="text-[10px] opacity-80 font-mono">({countByCat('all')})</span>
+            {!isLoading && <span className="text-[10px] opacity-80 font-mono">({countByCat('all')})</span>}
           </a>
 
           {menuCategories.map((cat) => {
@@ -483,22 +474,26 @@ export const Header: React.FC<HeaderProps> = ({
             );
           })}
 
-          <div className="h-4 w-px bg-blue-900/50 mx-1" />
+          {hasUsedProducts && (
+            <>
+              <div className="h-4 w-px bg-blue-900/50 mx-1" />
 
-          <button
-            onClick={() => {
-              setSelectedCondition(selectedCondition === 'used' ? 'all' : 'used');
-              if (onNavigateToCatalog) onNavigateToCatalog();
-            }}
-            className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer ${
-              selectedCondition === 'used'
-                ? 'bg-amber-600 text-white font-bold shadow-sm'
-                : 'text-slate-400 hover:text-amber-400 hover:bg-blue-950/40'
-            }`}
-          >
-            <span className="w-2 h-2 rounded-full bg-amber-400" />
-            <span>{t('condUsed')}</span>
-          </button>
+              <button
+                onClick={() => {
+                  setSelectedCondition(selectedCondition === 'used' ? 'all' : 'used');
+                  if (onNavigateToCatalog) onNavigateToCatalog();
+                }}
+                className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer ${
+                  selectedCondition === 'used'
+                    ? 'bg-amber-600 text-white font-bold shadow-sm'
+                    : 'text-slate-400 hover:text-amber-400 hover:bg-blue-950/40'
+                }`}
+              >
+                <span className="w-2 h-2 rounded-full bg-amber-400" />
+                <span>{t('condUsed')}</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 

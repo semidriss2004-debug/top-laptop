@@ -3,7 +3,6 @@ import { Logo } from './Logo';
 import { SocialIcons } from './SocialIcons';
 import { useLanguage } from '../context/LanguageContext';
 import { useStore } from '../context/StoreContext';
-import { useTheme } from '../context/ThemeContext';
 import { buildTelUrl } from '../utils/contactLinks';
 import { getEffectiveSiteConfig } from '../config/siteConfig';
 import { trackContact } from '../utils/metaPixel';
@@ -12,11 +11,11 @@ import {
   Mail, 
   MapPin, 
   Truck, 
-  ShieldCheck, 
   MessageCircle 
 } from 'lucide-react';
 import { isPlainLeftClick } from '../utils/linkClick';
 import { buildCategoryUrl } from '../utils/productRouting';
+import { categoriesWithProducts } from '../utils/storefront';
 
 interface FooterProps {
   onOpenAdmin: () => void;
@@ -32,9 +31,8 @@ export const Footer: React.FC<FooterProps> = ({
   onSelectCategory 
 }) => {
   const { t, language } = useLanguage();
-  const { settings, activeCategories } = useStore();
-  const menuCategories = activeCategories.filter((c) => c.showInMenu);
-  const { activeTheme } = useTheme();
+  const { settings, activeCategories, catalogProducts } = useStore();
+  const menuCategories = categoriesWithProducts(activeCategories, catalogProducts).filter((c) => c.showInMenu);
   const siteConfig = getEffectiveSiteConfig(settings);
 
   return (
@@ -122,15 +120,6 @@ export const Footer: React.FC<FooterProps> = ({
                   </button>
                 </li>
               )}
-              <li>
-                <button
-                  onClick={onOpenAdmin}
-                  className="hover:text-cyan-300 transition-colors text-blue-400 font-medium flex items-center gap-1 cursor-pointer"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>{t('adminPortal')}</span>
-                </button>
-              </li>
             </ul>
           </div>
 
@@ -198,13 +187,13 @@ export const Footer: React.FC<FooterProps> = ({
             {settings.taxNumberNIF?.trim() ? ` • NIF: ${settings.taxNumberNIF.trim()}` : ''}
           </div>
           <div className="flex items-center gap-4">
-            <span 
-              className="px-2.5 py-0.5 rounded-full text-[10px] font-bold"
-              style={{ backgroundColor: activeTheme.badgeBg, color: activeTheme.badgeText }}
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className="text-slate-500 hover:text-slate-300 transition-colors cursor-pointer"
             >
-              {language === 'ar' ? `المظهر: ${activeTheme.nameAr}` : `Thème : ${activeTheme.nameFr}`}
-            </span>
-            <span>•</span>
+              {language === 'ar' ? 'دخول الموظفين' : 'Espace équipe'}
+            </button>
             <span className="text-cyan-400 font-mono font-bold">BUY • UPGRADE • PERFORM</span>
           </div>
         </div>
