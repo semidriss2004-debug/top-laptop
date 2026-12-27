@@ -3,6 +3,7 @@ import type { Config, Context } from "@netlify/functions";
 import { resolveStoreEnvironment, scopedStoreName } from "../lib/environment.mts";
 import { unwrapBlobEnvelope } from "../lib/security.mts";
 import { renderProductPage } from "../lib/productPage.mts";
+import { INITIAL_PRODUCTS } from "../../src/data/initialProducts.ts";
 
 // Serves /product/<address> with the product already in the page (see
 // netlify/lib/productPage.mts). If the store cannot be read, the plain page is
@@ -66,7 +67,9 @@ export default async (req: Request, context: Context): Promise<Response> => {
     const page = renderProductPage({
       html,
       routeParam: readSlug(context),
-      products,
+      // Previews have their own, usually empty, store: use the same demo catalogue
+      // the browser starts with. The live site never does.
+      products: products ?? (env === "production" ? null : INITIAL_PRODUCTS),
       categories,
       settings,
       deliveryCompanies,
