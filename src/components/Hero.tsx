@@ -10,7 +10,7 @@ import { trackContact } from '../utils/metaPixel';
 import { hasRealDiscount } from '../utils/pricing';
 import { buildProductUrl } from '../utils/productRouting';
 import { isOrderable } from '../utils/stockAvailability';
-import { categoriesWithProducts, joinNames, pickStageProducts, warrantyLabel } from '../utils/storefront';
+import { groupProducts, joinNames, pickStage, warrantyLabel, type ProductGroup } from '../utils/storefront';
 
 interface HeroProps {
   /** The live catalogue has not arrived yet: show placeholders, not demo products. */
@@ -30,30 +30,23 @@ export const Hero: React.FC<HeroProps> = ({
   const { settings, catalogProducts, activeCategories } = useStore();
   const isAr = language === 'ar';
 
-  const categories = useMemo(
-    () => categoriesWithProducts(activeCategories, catalogProducts),
+  const groups = useMemo(
+    () => groupProducts(activeCategories, catalogProducts),
     [activeCategories, catalogProducts]
   );
-  const stage = useMemo(
-    () => pickStageProducts(categories, catalogProducts),
-    [categories, catalogProducts]
-  );
+  const stage = useMemo(() => pickStage(groups), [groups]);
 
   // The visitor picks the product; it never changes by itself, so "order now"
   // always orders the product they were looking at.
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const product = stage.find((p) => p.id === selectedId) || stage[0];
+  const product = (stage.find((item) => item.product.id === selectedId) || stage[0])?.product;
 
-  const categoryName = (id: string) => {
-    const c = categories.find((x) => x.id === id);
-    if (!c) return '';
-    return isAr ? c.menuNameAr || c.nameAr : c.menuNameFr || c.nameFr;
-  };
+  const groupName = (g: ProductGroup) => (isAr ? g.nameAr : g.nameFr);
 
-  // The headline names what the shop sells today. It follows the categories, so
-  // laptops appear here as soon as the first one is added.
+  // The headline names what the shop sells today. It follows the catalogue,
+  // so laptops appear here as soon as the first one is added.
   const headline =
-    joinNames(categories.slice(0, 4).map((c) => categoryName(c.id)), language) || t('heroHeadline');
+    joinNames(groups.slice(0, 4).map(groupName), language) || t('heroHeadline');
 
   const price = (value: number) => `${value.toLocaleString('fr-DZ')} ${t('dzd')}`;
 
@@ -170,10 +163,10 @@ export const Hero: React.FC<HeroProps> = ({
               </button>
             </div>
 
-            {/* One thumbnail per category: tap to put it on the stage */}
+            {/* One thumbnail per kind of product: tap to put it on the stage */}
             {stage.length > 1 && (
               <div className="px-4 sm:px-0 lg:col-span-7 lg:col-start-6 lg:row-start-3 lg:-mt-5 grid grid-cols-4 gap-2 sm:gap-3">
-                {stage.map((p) => {
+                {stage.map(({ product: p, group }) => {
                   const isActive = p.id === product.id;
                   return (
                     <button
@@ -196,7 +189,7 @@ export const Hero: React.FC<HeroProps> = ({
                           isActive ? 'text-white' : 'text-slate-400'
                         }`}
                       >
-                        {categoryName(p.category) || p.brand}
+                        {groupName(group)}
                       </span>
                     </button>
                   );
