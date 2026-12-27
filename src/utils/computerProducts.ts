@@ -20,3 +20,18 @@ export function isComputerProduct(product: Product): boolean {
   if (COMPUTER_CATEGORIES.has(product.category)) return true;
   return Boolean(product.processor?.trim() && product.ram?.trim());
 }
+
+export type ComputerSpecKey = 'processor' | 'ram' | 'storage' | 'gpu';
+
+/**
+ * The CPU / RAM / SSD / GPU values to show on a product card, in that order.
+ * Only computers get them, and only the values actually filled in: an empty
+ * field shows nothing (no placeholder text such as "CPU Pro").
+ */
+export function getFilledComputerSpecs(product: Product): { key: ComputerSpecKey; value: string }[] {
+  if (!isComputerProduct(product)) return [];
+  const keys: ComputerSpecKey[] = ['processor', 'ram', 'storage', 'gpu'];
+  return keys
+    .map((key) => ({ key, value: (product[key] ?? '').trim() }))
+    .filter((spec) => spec.value !== '');
+}

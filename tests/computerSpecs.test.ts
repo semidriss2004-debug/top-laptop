@@ -28,3 +28,13 @@ test("a computer in an admin-created category still shows its specs", () => {
   assert.equal(isComputerProduct(p({ category: "mini_pc", processor: "Intel i5", ram: "16 Go" })), true);
   assert.equal(isComputerProduct(p({ category: "mini_pc", processor: "Intel i5" })), false);
 });
+
+test("a computer card shows only the specs that are filled in", async () => {
+  const { getFilledComputerSpecs } = await import("../src/utils/computerProducts.ts");
+  assert.deepEqual(getFilledComputerSpecs(p({ category: "laptops" })), []);
+  assert.deepEqual(
+    getFilledComputerSpecs(p({ category: "laptops", processor: "Intel i5", storage: " ", gpu: "RTX 4060" })),
+    [{ key: "processor", value: "Intel i5" }, { key: "gpu", value: "RTX 4060" }],
+  );
+  assert.deepEqual(getFilledComputerSpecs(p({ category: "accessories", storage: "SSD 1 To" })), []);
+});
