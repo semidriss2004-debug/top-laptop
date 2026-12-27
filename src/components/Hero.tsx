@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { MessageCircle, ShoppingBag } from 'lucide-react';
+import { MessageCircle } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useStore } from '../context/StoreContext';
 import { getEffectiveSiteConfig } from '../config/siteConfig';
@@ -65,139 +65,118 @@ export const Hero: React.FC<HeroProps> = ({
   };
 
   const warranty = product ? warrantyLabel(product.warrantyMonths, language) : '';
-  const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400';
+  const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D7F274]';
+  const facts = isAr
+    ? [['69 ولاية', 'التوصيل'], ['12 إلى 72 ساعة', 'حسب الولاية'], ['عند الاستلام', 'الدفع']]
+    : [['69 wilayas', 'Livraison'], ['12 à 72 h', 'Selon la wilaya'], ['À la réception', 'Paiement']];
 
   return (
-    <section className="border-b border-blue-900/30">
-      <div className="max-w-7xl mx-auto sm:px-6 pt-4 pb-5 lg:py-10 grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-[auto_1fr_auto] gap-x-10 gap-y-4 lg:gap-y-8">
-        <div className="px-4 sm:px-0 lg:col-span-5 lg:self-end">
-          {isLoading ? (
-            <div className="h-16 lg:h-28 rounded-xl bg-[#091122] animate-pulse" />
-          ) : (
-            <h1 className="text-2xl sm:text-4xl lg:text-[2.75rem] font-extrabold text-white leading-snug lg:leading-tight text-balance">
-              {headline}
-            </h1>
-          )}
-          <p className="mt-1.5 lg:mt-4 text-sm lg:text-lg text-slate-300 leading-relaxed">
-            {t('heroSubheadline')}
-          </p>
-        </div>
-
+    <section>
+      <div className="relative overflow-hidden bg-[#030A14] lg:min-h-[640px] lg:flex lg:items-center">
         {isLoading || !product ? (
-          isLoading && (
-            <div
-              aria-busy="true"
-              className="lg:col-span-7 lg:row-span-2 lg:col-start-6 lg:row-start-1 aspect-[16/9] sm:aspect-[16/11] sm:rounded-2xl bg-[#091122] animate-pulse"
-            />
-          )
+          <div className="aspect-[1200/825] lg:absolute lg:inset-y-0 lg:end-0 lg:w-[68%] lg:aspect-auto" aria-busy={isLoading} />
         ) : (
-          <>
-            {/* Stage: the selected product */}
-            <div className="lg:col-span-7 lg:row-span-2 lg:col-start-6 lg:row-start-1 min-w-0">
-              <a
-                href={buildProductUrl(product)}
-                onClick={openProduct}
-                className={`block aspect-[16/9] sm:aspect-[16/11] overflow-hidden sm:rounded-2xl ${focusRing}`}
-              >
-                <img
-                  key={product.id}
-                  src={product.images[0]}
-                  alt={product.name}
-                  width={1200}
-                  height={825}
-                  fetchPriority="high"
-                  className="w-full h-full object-cover"
-                />
-              </a>
-            </div>
+          <a
+            href={buildProductUrl(product)}
+            onClick={openProduct}
+            className="block lg:absolute lg:inset-y-0 lg:end-0 lg:w-[68%]"
+          >
+            <img
+              key={product.id}
+              src={product.images[0]}
+              alt={product.name}
+              width={1200}
+              height={825}
+              fetchPriority="high"
+              className={`w-full h-auto lg:h-full lg:object-cover [mask-image:linear-gradient(to_bottom,black_72%,transparent)] ${
+                isAr
+                  ? 'lg:[mask-image:linear-gradient(to_left,transparent,black_38%)]'
+                  : 'lg:[mask-image:linear-gradient(to_right,transparent,black_38%)]'
+              }`}
+            />
+          </a>
+        )}
 
-            <div className="px-4 sm:px-0 lg:col-span-5 lg:row-start-2">
-              <a
-                href={buildProductUrl(product)}
-                onClick={openProduct}
-                className={`block text-base lg:text-xl font-bold text-white leading-snug line-clamp-2 hover:text-cyan-300 ${focusRing}`}
-              >
-                <bdi>{product.name}</bdi>
-              </a>
-              <div className="mt-1 flex flex-wrap items-baseline gap-x-3">
-                <span className="text-2xl lg:text-4xl font-extrabold text-cyan-400 tabular-nums whitespace-nowrap">
-                  {price(product.priceDZD)}
-                </span>
-                {hasRealDiscount(product) && (
-                  <span className="text-sm text-slate-400 line-through tabular-nums whitespace-nowrap">
-                    {price(product.originalPriceDZD ?? 0)}
-                  </span>
-                )}
-                {warranty && <span className="text-sm text-slate-300">{warranty}</span>}
-              </div>
-
-              <div className="mt-3 lg:mt-5 flex gap-2.5 lg:max-w-md">
-                {isOrderable(product) && (
-                  <button
-                    type="button"
-                    onClick={() => onOrderProduct(product)}
-                    className={`flex-1 min-h-12 px-5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-base font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors ${focusRing}`}
-                  >
-                    <ShoppingBag className="w-5 h-5" />
-                    <span>{isAr ? 'اطلب الآن' : 'Commander'}</span>
-                  </button>
-                )}
-                <a
-                  href={whatsappHref()}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => trackContact('whatsapp', product.name)}
-                  className={`min-h-12 px-4 rounded-xl border border-green-500/50 hover:border-green-400 text-green-400 text-base font-bold flex items-center justify-center gap-2 transition-colors ${focusRing}`}
-                >
-                  <MessageCircle className="w-5 h-5" />
-                  <span>{isAr ? 'واتساب' : 'WhatsApp'}</span>
-                </a>
-              </div>
-
-              <button
-                type="button"
-                onClick={onScrollToCatalog}
-                className={`hidden lg:inline-block mt-5 text-sm font-bold text-cyan-400 hover:text-cyan-300 underline underline-offset-4 cursor-pointer ${focusRing}`}
-              >
-                {t('catalogBtn')} ({catalogProducts.length})
-              </button>
-            </div>
-
-            {/* One thumbnail per kind of product: tap to put it on the stage */}
-            {stage.length > 1 && (
-              <div className="px-4 sm:px-0 lg:col-span-7 lg:col-start-6 lg:row-start-3 lg:-mt-5 grid grid-cols-4 gap-2 sm:gap-3">
-                {stage.map(({ product: p, group }) => {
-                  const isActive = p.id === product.id;
-                  return (
+        <div className="relative w-full max-w-7xl mx-auto px-5 sm:px-6 -mt-9 lg:mt-0 pb-7 lg:py-16 pointer-events-none">
+          <div className="lg:max-w-xl pointer-events-auto">
+            {isLoading ? (
+              <div className="h-24 rounded-xl bg-[#091122] animate-pulse" />
+            ) : (
+              <h1 className={`${isAr ? 'text-[2rem]' : 'text-[1.625rem]'} sm:text-5xl lg:text-6xl font-extrabold text-white leading-[1.25] text-balance`}>
+                {headline}
+              </h1>
+            )}
+            {!isLoading && product && (
+              <>
+                <div className="mt-4 lg:mt-7 flex gap-x-4 sm:gap-x-5 overflow-x-auto no-scrollbar">
+                  {stage.map(({ product: p, group }) => (
                     <button
                       key={p.id}
                       type="button"
-                      aria-pressed={isActive}
-                      aria-label={p.name}
+                      aria-pressed={p.id === product.id}
                       onClick={() => setSelectedId(p.id)}
-                      className={`min-w-0 text-center cursor-pointer rounded-lg ${focusRing}`}
+                      className={`min-h-11 flex-shrink-0 text-sm sm:text-[15px] font-bold border-b-2 cursor-pointer ${focusRing} ${
+                        p.id === product.id
+                          ? 'text-white border-[#D7F274]'
+                          : 'text-slate-400 border-transparent hover:text-white'
+                      }`}
                     >
-                      <img
-                        src={p.images[0]}
-                        alt=""
-                        className={`w-full aspect-[16/10] object-cover rounded-lg border-2 ${
-                          isActive ? 'border-cyan-400' : 'border-transparent opacity-70 hover:opacity-100'
-                        }`}
-                      />
-                      <span
-                        className={`block mt-1 text-[11px] sm:text-sm font-bold truncate ${
-                          isActive ? 'text-white' : 'text-slate-400'
-                        }`}
-                      >
-                        {groupName(group)}
-                      </span>
+                      {groupName(group)}
                     </button>
-                  );
-                })}
-              </div>
+                  ))}
+                </div>
+                <p className="mt-3 text-base lg:text-lg text-slate-200 leading-snug">
+                  <bdi>{product.name}</bdi>
+                  {warranty && <span className="block mt-0.5 text-sm text-slate-400">{warranty}</span>}
+                </p>
+                <div className="mt-4 flex gap-2.5 lg:max-w-md">
+                  {isOrderable(product) && (
+                    <button
+                      type="button"
+                      onClick={() => onOrderProduct(product)}
+                      className={`flex-1 min-h-14 px-5 rounded-sm bg-[#D7F274] hover:bg-[#E4FF9A] text-[#191A17] font-extrabold flex items-center justify-between gap-3 cursor-pointer transition-colors ${focusRing}`}
+                    >
+                      <span className="text-base">{isAr ? 'اطلب الآن' : 'Commander'}</span>
+                      <span className="text-lg tabular-nums whitespace-nowrap">{price(product.priceDZD)}</span>
+                    </button>
+                  )}
+                  <a
+                    href={whatsappHref()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={isAr ? 'اطلب عبر واتساب' : 'Commander via WhatsApp'}
+                    onClick={() => trackContact('whatsapp', product.name)}
+                    className={`min-h-14 w-14 rounded-sm border border-white/30 hover:border-white text-white flex items-center justify-center transition-colors ${focusRing}`}
+                  >
+                    <MessageCircle className="w-6 h-6" />
+                  </a>
+                </div>
+                {hasRealDiscount(product) && (
+                  <p className="mt-2 text-sm text-slate-400 line-through tabular-nums">{price(product.originalPriceDZD ?? 0)}</p>
+                )}
+                <button
+                  type="button"
+                  onClick={onScrollToCatalog}
+                  className={`hidden lg:inline-block mt-6 text-sm font-bold text-slate-200 hover:text-white underline underline-offset-4 cursor-pointer ${focusRing}`}
+                >
+                  {t('catalogBtn')} ({catalogProducts.length})
+                </button>
+              </>
             )}
-          </>
-        )}
+          </div>
+        </div>
+      </div>
+
+      {/* Light band: the three facts a new visitor asks about */}
+      <div className="bg-[#E9EEF5] text-[#0B1B30]">
+        <dl className="max-w-7xl mx-auto px-5 sm:px-6 py-4 lg:py-8 grid grid-cols-3 gap-3 lg:gap-10">
+          {facts.map(([value, label]) => (
+            <div key={label} className="flex flex-col-reverse justify-end">
+              <dd className="text-[15px] lg:text-2xl font-extrabold leading-snug">{value}</dd>
+              <dt className="text-xs lg:text-base text-[#4A5D78]">{label}</dt>
+            </div>
+          ))}
+        </dl>
       </div>
     </section>
   );

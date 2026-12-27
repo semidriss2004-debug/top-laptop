@@ -516,7 +516,7 @@ const StorefrontContent: React.FC = () => {
           />
 
           {/* Visual Department Bento Grid */}
-          {/* On phones the header ribbon and the stage thumbnails already list the categories. */}
+          {/* On phones the header ribbon and the entry screen already list the categories. */}
           {!isShowingDemoCatalogue && departmentCards.length > 0 && (
           <section className="hidden sm:block max-w-7xl w-full mx-auto px-4 sm:px-6 pt-8 pb-2">
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
