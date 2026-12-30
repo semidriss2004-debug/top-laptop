@@ -27,7 +27,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     return {
       activeThemeId: 'cyber-neon',
-      autoRotateWeekly: true,
+      autoRotateWeekly: false,
       rotationOrder: DEFAULT_ROTATION_ORDER,
       lastRotatedDate: new Date().toISOString()
     };
@@ -50,31 +50,6 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       isMounted = false;
     };
   }, []);
-
-  // Check Weekly Auto Rotation
-  useEffect(() => {
-    if (themeSettings.autoRotateWeekly && themeSettings.rotationOrder.length > 1) {
-      const lastDate = themeSettings.lastRotatedDate ? new Date(themeSettings.lastRotatedDate) : new Date(0);
-      const now = new Date();
-      const diffDays = Math.floor((now.getTime() - lastDate.getTime()) / (1000 * 3600 * 24));
-
-      if (diffDays >= 7) {
-        const currentIndex = themeSettings.rotationOrder.indexOf(themeSettings.activeThemeId);
-        const nextIndex = (currentIndex + 1) % themeSettings.rotationOrder.length;
-        const nextTheme = themeSettings.rotationOrder[nextIndex];
-
-        setThemeSettings(prev => {
-          const updated = {
-            ...prev,
-            activeThemeId: nextTheme,
-            lastRotatedDate: now.toISOString()
-          };
-          persistStoreKey('themeSettings', updated, false);
-          return updated;
-        });
-      }
-    }
-  }, [themeSettings.autoRotateWeekly, themeSettings.rotationOrder, themeSettings.activeThemeId, themeSettings.lastRotatedDate]);
 
   const effectiveThemeId = previewThemeId || themeSettings.activeThemeId;
   const activeTheme = THEMES_LIST.find(t => t.id === effectiveThemeId) || THEMES_LIST[0];

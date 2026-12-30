@@ -422,7 +422,7 @@ export const INITIAL_SETTINGS = {
   },
   themeSettings: {
     activeThemeId: 'cyber-neon' as const,
-    autoRotateWeekly: true,
+    autoRotateWeekly: false,
     rotationOrder: [
       'cyber-neon' as const,
       'crimson-rog' as const,

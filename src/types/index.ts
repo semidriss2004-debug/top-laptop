@@ -88,6 +88,7 @@ export type ProductBrand =
   | 'Targus'
   | 'Samsonite'
   | 'Havit'
+  | 'Smartbarry'
   | 'Other';
 
 export type ProductCondition = 'new' | 'used';

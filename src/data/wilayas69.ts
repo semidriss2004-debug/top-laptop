@@ -1,5 +1,6 @@
 import { Wilaya } from '../types';
 
+// Numbers and communes of wilayas 59 to 69: law 26-06 of 4 April 2026 (Journal officiel n° 25).
 export const INITIAL_69_WILAYAS: Wilaya[] = [
   {
     code: 1,
@@ -85,8 +86,7 @@ export const INITIAL_69_WILAYAS: Wilaya[] = [
     communes: [
       { id: '7-1', nameFr: 'Biskra', nameAr: 'بسكرة' },
       { id: '7-2', nameFr: 'Tolga', nameAr: 'طولقة' },
-      { id: '7-3', nameFr: 'Sidi Okba', nameAr: 'سيدي عقبة' },
-      { id: '7-4', nameFr: 'El Kantara', nameAr: 'القنطرة' }
+      { id: '7-3', nameFr: 'Sidi Okba', nameAr: 'سيدي عقبة' }
     ]
   },
   {
@@ -241,7 +241,10 @@ export const INITIAL_69_WILAYAS: Wilaya[] = [
       { id: '19-1', nameFr: 'Sétif', nameAr: 'سطيف' },
       { id: '19-2', nameFr: 'Aïn Oulmene', nameAr: 'عين ولمان' },
       { id: '19-3', nameFr: 'Aïn Arnat', nameAr: 'عين أرنات' },
-      { id: '19-4', nameFr: 'Bougaa', nameAr: 'بوقاعة' }
+      { id: '19-4', nameFr: 'Bougaa', nameAr: 'بوقاعة' },
+      { id: '19-5', nameFr: 'El Eulma', nameAr: 'العلمة' },
+      { id: '19-6', nameFr: 'Bazer Sakhra', nameAr: 'بازر سكرة' },
+      { id: '19-7', nameFr: 'Guellal', nameAr: 'قلال' }
     ]
   },
   {
@@ -471,7 +474,10 @@ export const INITIAL_69_WILAYAS: Wilaya[] = [
       { id: '39-1', nameFr: 'El Oued', nameAr: 'الوادي' },
       { id: '39-2', nameFr: 'Robbah', nameAr: 'رباح' },
       { id: '39-3', nameFr: 'Guemar', nameAr: 'قمار' },
-      { id: '39-4', nameFr: 'Magrane', nameAr: 'المقرن' }
+      { id: '39-4', nameFr: 'Magrane', nameAr: 'المقرن' },
+      { id: '39-5', nameFr: 'Debila', nameAr: 'الدبيلة' },
+      { id: '39-6', nameFr: 'Hassani Abdelkrim', nameAr: 'حساني عبد الكريم' },
+      { id: '39-7', nameFr: 'Trifaoui', nameAr: 'الطريفاوي' }
     ]
   },
   {
@@ -528,7 +534,10 @@ export const INITIAL_69_WILAYAS: Wilaya[] = [
     communes: [
       { id: '44-1', nameFr: 'Aïn Defla', nameAr: 'عين الدفلى' },
       { id: '44-2', nameFr: 'El Attaf', nameAr: 'العطاف' },
-      { id: '44-3', nameFr: 'Djelida', nameAr: 'جليدة' }
+      { id: '44-3', nameFr: 'Djelida', nameAr: 'جليدة' },
+      { id: '44-4', nameFr: 'Khemis Miliana', nameAr: 'خميس مليانة' },
+      { id: '44-5', nameFr: 'Sidi Lakhdar', nameAr: 'سيدي لخضر' },
+      { id: '44-6', nameFr: 'Aïn Soltane', nameAr: 'عين السلطان' }
     ]
   },
   {
@@ -689,9 +698,18 @@ export const INITIAL_69_WILAYAS: Wilaya[] = [
     nameAr: '59 - أفلو',
     isActive: true,
     communes: [
-      { id: '59-1', nameFr: 'Aflou Centre', nameAr: 'أفلو المركز' },
-      { id: '59-2', nameFr: 'El Ghicha', nameAr: 'الغيشة' },
-      { id: '59-3', nameFr: 'Oued Morra', nameAr: 'وادي مرة' }
+      { id: '59-1', nameFr: 'Aflou', nameAr: 'أفلو' },
+      { id: '59-2', nameFr: 'Ain Sidi Ali', nameAr: 'عين سيدي علي' },
+      { id: '59-3', nameFr: 'Beidha', nameAr: 'بيضاء' },
+      { id: '59-4', nameFr: 'Brida', nameAr: 'بريدة' },
+      { id: '59-5', nameFr: 'El Ghicha', nameAr: 'الغيشة' },
+      { id: '59-6', nameFr: 'Gueltat Sidi Saad', nameAr: 'قلتة سيدي سعد' },
+      { id: '59-7', nameFr: 'Hadj Mechri', nameAr: 'الحاج المشري' },
+      { id: '59-8', nameFr: 'Oued M\'Zi', nameAr: 'وادي مزي' },
+      { id: '59-9', nameFr: 'Oued Morra', nameAr: 'وادي مرة' },
+      { id: '59-10', nameFr: 'Sebgag', nameAr: 'سبقاق' },
+      { id: '59-11', nameFr: 'Sidi Bouzid', nameAr: 'سيدي بوزيد' },
+      { id: '59-12', nameFr: 'Taouiala', nameAr: 'تاويالة' }
     ]
   },
   {
@@ -700,108 +718,174 @@ export const INITIAL_69_WILAYAS: Wilaya[] = [
     nameAr: '60 - بريكة',
     isActive: true,
     communes: [
-      { id: '60-1', nameFr: 'Barika Centre', nameAr: 'بريكة المركز' },
+      { id: '60-1', nameFr: 'Barika', nameAr: 'بريكة' },
       { id: '60-2', nameFr: 'Bitam', nameAr: 'بيطام' },
-      { id: '60-3', nameFr: 'M\'doukal', nameAr: 'أمدوكال' }
+      { id: '60-3', nameFr: 'Djezzar', nameAr: 'الجزار' },
+      { id: '60-4', nameFr: 'M\'doukel', nameAr: 'أمدوكال' },
+      { id: '60-5', nameFr: 'Azil Abdelkader (Metkaouak)', nameAr: 'عزيل عبد القادر' },
+      { id: '60-6', nameFr: 'Ouled Ammar', nameAr: 'أولاد عمار' },
+      { id: '60-7', nameFr: 'Seggana', nameAr: 'سقانة' },
+      { id: '60-8', nameFr: 'Tilatou', nameAr: 'تيلاطو' }
     ]
   },
   {
     code: 61,
-    nameFr: '61 - Ksar Chellala',
-    nameAr: '61 - قصر الشلالة',
+    nameFr: '61 - El Kantara',
+    nameAr: '61 - القنطرة',
     isActive: true,
     communes: [
-      { id: '61-1', nameFr: 'Ksar Chellala Centre', nameAr: 'قصر الشلالة المركز' },
-      { id: '61-2', nameFr: 'Rechaïga', nameAr: 'الرشايقة' },
-      { id: '61-3', nameFr: 'Serghine', nameAr: 'سرغين' }
+      { id: '61-1', nameFr: 'El Kantara', nameAr: 'القنطرة' },
+      { id: '61-2', nameFr: 'Ain Zaatout', nameAr: 'عين زعطوط' },
+      { id: '61-3', nameFr: 'Branis', nameAr: 'البرانس' },
+      { id: '61-4', nameFr: 'Djemorah', nameAr: 'جمورة' },
+      { id: '61-5', nameFr: 'El Outaya', nameAr: 'لوطاية' }
     ]
   },
   {
     code: 62,
-    nameFr: '62 - Messaad',
-    nameAr: '62 - مسعد',
+    nameFr: '62 - Bir El Ater',
+    nameAr: '62 - بئر العاتر',
     isActive: true,
     communes: [
-      { id: '62-1', nameFr: 'Messaad Centre', nameAr: 'مسعد المركز' },
-      { id: '62-2', nameFr: 'Deldoul', nameAr: 'دلدول' },
-      { id: '62-3', nameFr: 'Selmana', nameAr: 'سلمانة' }
+      { id: '62-1', nameFr: 'Bir El Ater', nameAr: 'بئر العاتر' },
+      { id: '62-2', nameFr: 'El Ogla', nameAr: 'العقلة' },
+      { id: '62-3', nameFr: 'Ferkane', nameAr: 'فركان' },
+      { id: '62-4', nameFr: 'Negrine', nameAr: 'نقرين' }
     ]
   },
   {
     code: 63,
-    nameFr: '63 - Aïn Oussera',
-    nameAr: '63 - عين وسارة',
+    nameFr: '63 - El Aricha',
+    nameAr: '63 - العريشة',
     isActive: true,
     communes: [
-      { id: '63-1', nameFr: 'Aïn Oussera Centre', nameAr: 'عين وسارة المركز' },
-      { id: '63-2', nameFr: 'Guernini', nameAr: 'القرنيني' },
-      { id: '63-3', nameFr: 'Benhar', nameAr: 'بنهار' }
+      { id: '63-1', nameFr: 'El Aricha', nameAr: 'العريشة' },
+      { id: '63-2', nameFr: 'El Bouihi', nameAr: 'البويهي' },
+      { id: '63-3', nameFr: 'El Gor', nameAr: 'الغور' },
+      { id: '63-4', nameFr: 'Sidi Djillali', nameAr: 'سيدي الجيلالي' }
     ]
   },
   {
     code: 64,
-    nameFr: '64 - Boussaâda',
-    nameAr: '64 - بوسعادة',
+    nameFr: '64 - Ksar Chellala',
+    nameAr: '64 - قصر الشلالة',
     isActive: true,
     communes: [
-      { id: '64-1', nameFr: 'Boussaâda Centre', nameAr: 'بوسعادة المركز' },
-      { id: '64-2', nameFr: 'El Hamel', nameAr: 'الهامل' },
-      { id: '64-3', nameFr: 'Oulteme', nameAr: 'أولتام' }
+      { id: '64-1', nameFr: 'Ksar Chellala', nameAr: 'قصر الشلالة' },
+      { id: '64-2', nameFr: 'Bougara', nameAr: 'بوقرة' },
+      { id: '64-3', nameFr: 'Hamadia', nameAr: 'الحمادية' },
+      { id: '64-4', nameFr: 'Rechaiga', nameAr: 'الرشايقة' },
+      { id: '64-5', nameFr: 'Serghine', nameAr: 'سرغين' },
+      { id: '64-6', nameFr: 'Zmalet El Emir Abdelkader', nameAr: 'زمالة الأمير عبد القادر' }
     ]
   },
   {
     code: 65,
-    nameFr: '65 - El Eulma',
-    nameAr: '65 - العلمة',
+    nameFr: '65 - Aïn Oussera',
+    nameAr: '65 - عين وسارة',
     isActive: true,
     communes: [
-      { id: '65-1', nameFr: 'El Eulma Centre', nameAr: 'العلمة المركز' },
-      { id: '65-2', nameFr: 'Bazer Sakhra', nameAr: 'بازر سكرة' },
-      { id: '65-3', nameFr: 'Guellal', nameAr: 'قلال' }
+      { id: '65-1', nameFr: 'Aïn Oussera', nameAr: 'عين وسارة' },
+      { id: '65-2', nameFr: 'Ain Fekka', nameAr: 'عين افقة' },
+      { id: '65-3', nameFr: 'Benhar', nameAr: 'بنهار' },
+      { id: '65-4', nameFr: 'Birine', nameAr: 'البيرين' },
+      { id: '65-5', nameFr: 'Bouira Lahdeb', nameAr: 'بويرة الأحداب' },
+      { id: '65-6', nameFr: 'El Khemis', nameAr: 'الخميس' },
+      { id: '65-7', nameFr: 'Guernini', nameAr: 'القرنيني' },
+      { id: '65-8', nameFr: 'Had Sahary', nameAr: 'حد الصحاري' },
+      { id: '65-9', nameFr: 'Hassi Fedoul', nameAr: 'حاسي فدول' },
+      { id: '65-10', nameFr: 'Sidi Ladjel', nameAr: 'سيدي لعجال' }
     ]
   },
   {
     code: 66,
-    nameFr: '66 - El Abiodh Sidi Cheikh',
-    nameAr: '66 - الأبيض سيدي الشيخ',
+    nameFr: '66 - Messaad',
+    nameAr: '66 - مسعد',
     isActive: true,
     communes: [
-      { id: '66-1', nameFr: 'El Abiodh Sidi Cheikh', nameAr: 'الأبيض سيدي الشيخ' },
-      { id: '66-2', nameFr: 'Aïn El Orak', nameAr: 'عين العراك' },
-      { id: '66-3', nameFr: 'Arbaouat', nameAr: 'أربوات' }
+      { id: '66-1', nameFr: 'Messaad', nameAr: 'مسعد' },
+      { id: '66-2', nameFr: 'Amourah', nameAr: 'عمورة' },
+      { id: '66-3', nameFr: 'Deldoul', nameAr: 'دلدول' },
+      { id: '66-4', nameFr: 'Feidh El Botma', nameAr: 'فيض البطمة' },
+      { id: '66-5', nameFr: 'Guettara', nameAr: 'قتارة' },
+      { id: '66-6', nameFr: 'Oum Laadham', nameAr: 'ام العظام' },
+      { id: '66-7', nameFr: 'Sed Rahal', nameAr: 'سد رحال' },
+      { id: '66-8', nameFr: 'Selmana', nameAr: 'سلمانة' }
     ]
   },
   {
     code: 67,
-    nameFr: '67 - Debila',
-    nameAr: '67 - الدبيلة',
+    nameFr: '67 - Ksar El Boukhari',
+    nameAr: '67 - قصر البخاري',
     isActive: true,
     communes: [
-      { id: '67-1', nameFr: 'Debila Centre', nameAr: 'الدبيلة المركز' },
-      { id: '67-2', nameFr: 'Hassani Abdelkrim', nameAr: 'حساني عبد الكريم' },
-      { id: '67-3', nameFr: 'Trifaoui', nameAr: 'الطريفاوي' }
+      { id: '67-1', nameFr: 'Ksar El Boukhari', nameAr: 'قصر البخاري' },
+      { id: '67-2', nameFr: 'Ain Boucif', nameAr: 'عين بوسيف' },
+      { id: '67-3', nameFr: 'Ain Ouksir', nameAr: 'عين القصير' },
+      { id: '67-4', nameFr: 'Aziz', nameAr: 'عزيز' },
+      { id: '67-5', nameFr: 'Boghar', nameAr: 'بوغار' },
+      { id: '67-6', nameFr: 'Bouaiche', nameAr: 'بوعيش' },
+      { id: '67-7', nameFr: 'Boughezoul', nameAr: 'بوغزول' },
+      { id: '67-8', nameFr: 'Chahbounia', nameAr: 'الشهبونية' },
+      { id: '67-9', nameFr: 'Chelalet El Adhaoura', nameAr: 'شلالة العذاورة' },
+      { id: '67-10', nameFr: 'Cheniguel', nameAr: 'شنيقل' },
+      { id: '67-11', nameFr: 'Derrag', nameAr: 'دراق' },
+      { id: '67-12', nameFr: 'El Ouinet', nameAr: 'العوينات' },
+      { id: '67-13', nameFr: 'Kef Lakhdar', nameAr: 'الكاف الأخضر' },
+      { id: '67-14', nameFr: 'Meftaha', nameAr: 'المفاتحة' },
+      { id: '67-15', nameFr: 'Ouled Antar', nameAr: 'أولاد عنتر' },
+      { id: '67-16', nameFr: 'Ouled Hellal', nameAr: 'أولاد هلال' },
+      { id: '67-17', nameFr: 'Ouled Maaref', nameAr: 'أولاد معرف' },
+      { id: '67-18', nameFr: 'Oum El Djalil', nameAr: 'أم الجليل' },
+      { id: '67-19', nameFr: 'Saneg', nameAr: 'سانق' },
+      { id: '67-20', nameFr: 'Sidi Damed', nameAr: 'سيدي دامد' },
+      { id: '67-21', nameFr: 'Tafraout', nameAr: 'تافراوت' }
     ]
   },
   {
     code: 68,
-    nameFr: '68 - Bir El Ater',
-    nameAr: '68 - بئر العاتر',
+    nameFr: '68 - Bou Saâda',
+    nameAr: '68 - بوسعادة',
     isActive: true,
     communes: [
-      { id: '68-1', nameFr: 'Bir El Ater Centre', nameAr: 'بئر العاتر المركز' },
-      { id: '68-2', nameFr: 'El Ogla', nameAr: 'العقلة' },
-      { id: '68-3', nameFr: 'Negrine', nameAr: 'نقرين' }
+      { id: '68-1', nameFr: 'Bou Saâda', nameAr: 'بوسعادة' },
+      { id: '68-2', nameFr: 'Ain El Melh', nameAr: 'عين الملح' },
+      { id: '68-3', nameFr: 'Ain Errich', nameAr: 'عين الريش' },
+      { id: '68-4', nameFr: 'Ain Fares', nameAr: 'عين فارس' },
+      { id: '68-5', nameFr: 'Ben Srour', nameAr: 'بن سرور' },
+      { id: '68-6', nameFr: 'Benzouh', nameAr: 'بن الزوه' },
+      { id: '68-7', nameFr: 'Bir Foda', nameAr: 'بير الفضة' },
+      { id: '68-8', nameFr: 'Djebel Messaad', nameAr: 'جبل مساعد' },
+      { id: '68-9', nameFr: 'El Hamel', nameAr: 'الهامل' },
+      { id: '68-10', nameFr: 'El Houamed', nameAr: 'الحوامد' },
+      { id: '68-11', nameFr: 'Khoubana', nameAr: 'خبانة' },
+      { id: '68-12', nameFr: 'M\'cif', nameAr: 'مسيف' },
+      { id: '68-13', nameFr: 'Medjedel', nameAr: 'مجدل' },
+      { id: '68-14', nameFr: 'Mohamed Boudiaf (Oued Chaïr)', nameAr: 'محمد بوضياف' },
+      { id: '68-15', nameFr: 'Menaa (Ouled Atia)', nameAr: 'منعة' },
+      { id: '68-16', nameFr: 'Ouled Sidi Brahim', nameAr: 'أولاد سيدي ابراهيم' },
+      { id: '68-17', nameFr: 'Ouled Slimane', nameAr: 'أولاد سليمان' },
+      { id: '68-18', nameFr: 'Oultene', nameAr: 'ولتام' },
+      { id: '68-19', nameFr: 'Sidi Ameur', nameAr: 'سيدي عامر' },
+      { id: '68-20', nameFr: 'Sidi Mhamed', nameAr: 'سيدي محمد' },
+      { id: '68-21', nameFr: 'Slim', nameAr: 'سليم' },
+      { id: '68-22', nameFr: 'Tamsa', nameAr: 'تامسة' },
+      { id: '68-23', nameFr: 'Zarzour', nameAr: 'الزرزور' }
     ]
   },
   {
     code: 69,
-    nameFr: '69 - Khemis Miliana',
-    nameAr: '69 - خميس مليانة',
+    nameFr: '69 - El Abiodh Sidi Cheikh',
+    nameAr: '69 - الأبيض سيدي الشيخ',
     isActive: true,
     communes: [
-      { id: '69-1', nameFr: 'Khemis Miliana Centre', nameAr: 'خميس مليانة المركز' },
-      { id: '69-2', nameFr: 'Sidi Lakhdar', nameAr: 'سيدي لخضر' },
-      { id: '69-3', nameFr: 'Aïn Soltane', nameAr: 'عين السلطان' }
+      { id: '69-1', nameFr: 'El Abiodh Sidi Cheikh', nameAr: 'الأبيض سيدي الشيخ' },
+      { id: '69-2', nameFr: 'Ain El Orak', nameAr: 'عين العراك' },
+      { id: '69-3', nameFr: 'Arbaouat', nameAr: 'أربوات' },
+      { id: '69-4', nameFr: 'Boussemghoun', nameAr: 'بوسمغون' },
+      { id: '69-5', nameFr: 'Chellala', nameAr: 'شلالة' },
+      { id: '69-6', nameFr: 'El Bnoud', nameAr: 'البنود' },
+      { id: '69-7', nameFr: 'El Mehara', nameAr: 'المهارة' }
     ]
   }
 ];

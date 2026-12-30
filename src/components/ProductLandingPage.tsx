@@ -43,6 +43,7 @@ import {
   FileText,
   Sliders,
 } from 'lucide-react';
+import { brandLabel, needsResolutionNote, statesResolution, warrantyLabel } from '../utils/productClaims';
 import { durationLabel, licenseTypeLabel } from '../utils/digitalLabels';
 import { useBackButtonClose } from '../utils/backButton';
 
@@ -88,7 +89,6 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   );
   const [selectedAccessoryIds, setSelectedAccessoryIds] = useState<string[]>([]);
   const [bundleAddedFeedback, setBundleAddedFeedback] = useState(false);
-  const userToggledAccessoryRef = useRef(false);
 
   // Below-the-fold Tabs (desktop) & Accordions (mobile)
   const [activeTab, setActiveTab] = useState<DetailTabId>('specs');
@@ -114,27 +114,25 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
     setJustAddedMain(false);
     setBundleAddedFeedback(false);
     setActiveTab('specs');
-    userToggledAccessoryRef.current = false;
-    // Pre-select the top recommended accessory when available to showcase bundle value
-    const { accessories: initialSuggested } = resolveProductAccessories(product, products, 4);
-    setSelectedAccessoryIds(initialSuggested.length > 0 ? [initialSuggested[0].id] : []);
+    // Nothing is added to the customer's total unless they pick it themselves.
+    setSelectedAccessoryIds([]);
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
     trackViewContent(product);
   }, [product.id]);
 
-  // Keep selectedAccessoryIds synced if catalog/manual overrides hydrate asynchronously
+  // Drop picked accessories that are no longer offered once the live catalogue arrives
   useEffect(() => {
-    setSelectedAccessoryIds((prev) => {
-      if (!userToggledAccessoryRef.current) {
-        return smartAccessories.length > 0 ? [smartAccessories[0].id] : [];
-      }
-      return prev.filter((id) => smartAccessories.some((acc) => acc.id === id));
-    });
+    setSelectedAccessoryIds((prev) =>
+      prev.filter((id) => smartAccessories.some((acc) => acc.id === id))
+    );
   }, [smartAccessories]);
 
   const galleryImages = product.images?.length ? product.images : [FALLBACK_IMAGE];
   const currentImage = galleryImages[selectedImageIndex] || galleryImages[0] || FALLBACK_IMAGE;
+
+  const warranty = warrantyLabel(product, language);
+  const brand = brandLabel(product);
 
   const isItemInCart = items.some((i) => i.product.id === product.id);
   const formatPrice = (price: number) => `${price.toLocaleString('fr-DZ')} ${t('dzd')}`;
@@ -323,7 +321,6 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   };
 
   const toggleAccessory = (id: string) => {
-    userToggledAccessoryRef.current = true;
     setBundleAddedFeedback(false);
     setSelectedAccessoryIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
@@ -365,10 +362,12 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
   // Reusable tab/accordion content renderers
   const renderSpecsContent = () => (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs sm:text-sm">
-      <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#050A14] border border-blue-900/30">
-        <span className="text-slate-400">{language === 'ar' ? 'العلامة التجارية' : 'Marque'}</span>
-        <span className="font-bold text-white font-mono">{product.brand}</span>
-      </div>
+      {brand && (
+        <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#050A14] border border-blue-900/30">
+          <span className="text-slate-400">{language === 'ar' ? 'العلامة التجارية' : 'Marque'}</span>
+          <span className="font-bold text-white font-mono">{brand}</span>
+        </div>
+      )}
       <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#050A14] border border-blue-900/30">
         <span className="text-slate-400">{language === 'ar' ? 'الرمز المرجعي (SKU)' : 'Référence SKU'}</span>
         <span className="font-bold text-cyan-300 font-mono">{product.sku}</span>
@@ -379,16 +378,12 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
           {product.condition === 'new' ? t('condNew') : t('condUsed')}
         </span>
       </div>
-      <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#050A14] border border-blue-900/30">
-        <span className="text-slate-400">{t('warranty')}</span>
-        <span className="font-bold text-emerald-400">
-          {product.warrantyMonths
-            ? `${product.warrantyMonths} ${t('months')}`
-            : language === 'ar'
-            ? 'ضمان المتجر المعتمد'
-            : 'Garantie officielle certifiée'}
-        </span>
-      </div>
+      {warranty && (
+        <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#050A14] border border-blue-900/30">
+          <span className="text-slate-400">{t('warranty')}</span>
+          <span className="font-bold text-emerald-400">{warranty}</span>
+        </div>
+      )}
 
       {product.isDigital && product.digitalDetails ? (
         <>
@@ -506,6 +501,18 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
         </p>
       </div>
 
+      {needsResolutionNote(product) && (
+        <p className="p-4 rounded-2xl bg-amber-950/30 border border-amber-500/40 text-xs sm:text-sm text-amber-100">
+          {language === 'ar'
+            ? 'توضيح: دعم 4K أو 8K يعني أن الجهاز يقرأ هذه الملفات، ولا يعني أن الصورة المعروضة بهذه الدقة.'
+            : "À savoir : « compatible 4K / 8K » signifie que l'appareil lit ces fichiers, pas que l'image projetée a cette définition."}
+          {!statesResolution(product) &&
+            (language === 'ar'
+              ? ' اسألنا عن الدقة الأصلية (Native) قبل الطلب.'
+              : ' Demandez-nous la résolution native avant de commander.')}
+        </p>
+      )}
+
       {product.isDigital && product.digitalDetails?.activationInstructions && (
         <div className="p-4 rounded-2xl bg-indigo-950/30 border border-indigo-500/30 space-y-1.5">
           <div className="text-xs font-black uppercase tracking-wider text-indigo-300 flex items-center gap-2">
@@ -531,7 +538,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
             </div>
             <div className="text-slate-400 mt-0.5">
               {language === 'ar'
-                ? 'يتم التأكد من سلامة وأصالة كل قطعة قبل تغليفها.'
+                ? 'يتم التأكد من سلامة كل قطعة قبل تغليفها.'
                 : 'Chaque article est vérifié et soigneusement emballé avant expédition.'}
             </div>
           </div>
@@ -544,8 +551,8 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
             </div>
             <div className="text-slate-400 mt-0.5">
               {language === 'ar'
-                ? 'يرفق مع كل طلب وصل تسليم وشهادة ضمان معتمدة.'
-                : 'Document officiel de garantie fourni avec chaque commande.'}
+                ? 'يرفق وصل تسليم مع كل طلب.'
+                : 'Un bon de livraison accompagne chaque commande.'}
             </div>
           </div>
         </div>
@@ -616,17 +623,17 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
         <div className="flex items-center gap-2 font-extrabold text-amber-300">
           <ShieldCheck className="w-4 h-4 text-amber-400" />
           <span>
-            {language === 'ar' ? 'الضمان وخدمة ما بعد البيع' : 'Garantie & SAV Certifié'}
+            {language === 'ar' ? 'الضمان وخدمة ما بعد البيع' : 'Garantie & SAV'}
           </span>
         </div>
         <p className="text-slate-300 text-xs leading-relaxed">
           {language === 'ar'
-            ? `يستفيد هذا المنتج من ضمان ${
-                product.warrantyMonths ? `${product.warrantyMonths} أشهر` : 'معتمد'
-              } مع دعم فني مباشر من متجر ${settings.storeName || 'TOP LAPTOP'}.`
-            : `Couvert par une garantie ${
-                product.warrantyMonths ? `de ${product.warrantyMonths} mois` : 'officielle'
-              } avec support SAV réactif assuré par ${settings.storeName || 'TOP LAPTOP'}.`}
+            ? warranty
+              ? `مدة ضمان هذا المنتج: ${warranty}، مع متابعة مباشرة من متجر ${settings.storeName || 'TOP LAPTOP'}.`
+              : 'مدة ضمان هذا المنتج غير مذكورة. اسألنا عنها عبر الهاتف أو واتساب قبل الطلب.'
+            : warranty
+            ? `Garantie ${warranty}, avec un suivi assuré par ${settings.storeName || 'TOP LAPTOP'}.`
+            : "La durée de garantie de ce produit n'est pas indiquée. Demandez-la par téléphone ou WhatsApp avant de commander."}
         </p>
       </div>
     </div>
@@ -858,9 +865,11 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                 >
                   {categoryLabel}
                 </button>
-                <span className="px-2.5 py-1 rounded-full bg-[#0B1528] text-slate-200 border border-blue-900/50 text-xs font-mono font-bold">
-                  {product.brand}
-                </span>
+                {brand && (
+                  <span className="px-2.5 py-1 rounded-full bg-[#0B1528] text-slate-200 border border-blue-900/50 text-xs font-mono font-bold">
+                    {brand}
+                  </span>
+                )}
                 <span className="text-[11px] text-slate-400 font-mono">
                   SKU: {product.sku}
                 </span>
@@ -904,9 +913,9 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                     <span>
                       {isLowStock
                         ? language === 'ar'
-                          ? `كمية محدودة — بقي ${product.stock} فقط!`
-                          : `Stock limité — Plus que ${product.stock} disponible(s) !`
-                        : `${t('inStock')} (${product.stock})`}
+                          ? 'كمية محدودة'
+                          : 'Stock limité'
+                        : t('inStock')}
                     </span>
                   </span>
                 ) : (
@@ -916,11 +925,11 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                   </span>
                 )}
 
-                {product.warrantyMonths && (
+                {warranty && (
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0B1528] border border-blue-900/50 text-cyan-300">
                     <ShieldCheck className="w-3.5 h-3.5 text-cyan-400" />
                     <span>
-                      {t('warranty')} {product.warrantyMonths} {t('months')}
+                      {t('warranty')} {warranty}
                     </span>
                   </span>
                 )}
@@ -1099,20 +1108,18 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                 <div className="p-2.5 sm:p-3 rounded-xl bg-[#070E1C] border border-blue-900/40 text-center space-y-1">
                   <ShieldCheck className="w-4 h-4 text-emerald-400 mx-auto" />
                   <div className="text-[11px] font-extrabold text-white">
-                    {language === 'ar' ? 'ضمان معتمد' : 'Garantie Certifiée'}
+                    {warranty
+                      ? language === 'ar' ? 'ضمان' : 'Garantie'
+                      : language === 'ar' ? 'خدمة ما بعد البيع' : 'Service après-vente'}
                   </div>
                   <div className="text-[10px] text-slate-400">
-                    {product.warrantyMonths
-                      ? `${product.warrantyMonths} ${t('months')}`
-                      : language === 'ar'
-                      ? 'خدمة ما بعد البيع'
-                      : 'Support & SAV'}
+                    {warranty || (language === 'ar' ? 'هاتف وواتساب' : 'Téléphone & WhatsApp')}
                   </div>
                 </div>
                 <div className="p-2.5 sm:p-3 rounded-xl bg-[#070E1C] border border-blue-900/40 text-center space-y-1">
                   <PackageCheck className="w-4 h-4 text-amber-400 mx-auto" />
                   <div className="text-[11px] font-extrabold text-white">
-                    {language === 'ar' ? 'أصلي ومفحوص' : '100% Authentique'}
+                    {language === 'ar' ? 'مفحوص قبل الإرسال' : 'Vérifié avant envoi'}
                   </div>
                   <div className="text-[10px] text-slate-400">
                     {language === 'ar' ? 'معاينة الطرد متاحة' : 'Vérification colis'}
@@ -1135,8 +1142,8 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>
                     {language === 'ar'
-                      ? 'يُشترى غالباً مع هذا المنتج'
-                      : 'Fréquemment achetés ensemble'}
+                      ? 'ملحقات مقترحة'
+                      : 'Suggestions'}
                   </span>
                 </div>
                 <h2 className="text-lg sm:text-2xl font-black text-white">
@@ -1485,9 +1492,11 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                             {t('promoBadge')}
                           </span>
                         )}
-                        <span className="px-2 py-0.5 rounded-md bg-slate-900/85 text-[10px] font-mono font-bold text-cyan-300 border border-blue-500/30">
-                          {rel.brand}
-                        </span>
+                        {brandLabel(rel) && (
+                          <span className="px-2 py-0.5 rounded-md bg-slate-900/85 text-[10px] font-mono font-bold text-cyan-300 border border-blue-500/30">
+                            {brandLabel(rel)}
+                          </span>
+                        )}
                       </div>
                     </div>
 

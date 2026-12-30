@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { workingEmail } from '../../../config/siteConfig';
 import { CommercialDocument, Language } from '../../../types';
 import { useStore } from '../../../context/StoreContext';
 import { useTheme } from '../../../context/ThemeContext';
@@ -217,7 +218,7 @@ export const CommercialDocumentPrintModal: React.FC<CommercialDocumentPrintModal
 
               <div className="text-[11px] text-slate-600 space-y-0.5">
                 <div>
-                  {isRtl ? 'الهاتف:' : 'Tél:'} <span dir="ltr" className="font-mono">{documentSettings.phone}</span> | Email: {documentSettings.email}
+                  {isRtl ? 'الهاتف:' : 'Tél:'} <span dir="ltr" className="font-mono">{documentSettings.phone}</span>{workingEmail(documentSettings.email) && ` | Email: ${workingEmail(documentSettings.email)}`}
                 </div>
                 {(doc.type === 'facture' || doc.type === 'proforma') &&
                   [documentSettings.rc, documentSettings.nif, documentSettings.nis, documentSettings.ai].some((v) => v?.trim()) && (
