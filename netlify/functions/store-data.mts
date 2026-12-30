@@ -1,3 +1,4 @@
+import { seedPreviewCatalogue } from "../lib/previewSeed.mts";
 import { getStore } from "@netlify/blobs";
 import type { Context } from "@netlify/functions";
 import {
@@ -1232,6 +1233,9 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
         const authResult = await authenticateRequest(req, store, { now: getNow(), env });
         const authorized = authResult.authenticated;
         const principal = authResult.authenticated ? authResult.principal : null;
+
+        // Only for the real "-preview" store of a deploy preview, never in tests or production.
+        if (!deps?.store) await seedPreviewCatalogue(store as never, env);
 
         const readableKeys = ALLOWED_KEYS.filter((k) =>
           principal ? canPrincipalReadKey(k, principal) : PUBLIC_READ_KEYS.has(k)
