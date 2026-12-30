@@ -185,6 +185,8 @@ interface StoreContextType {
   saveCategories: (list: CategoryDef[]) => Promise<{ ok: boolean; error?: string }>;
   /** Products shown in listings and search (discontinued products excluded). */
   catalogProducts: Product[];
+  /** No real catalogue yet: `products` is still the built-in demo list. Never show it to visitors. */
+  isCatalogueMissing: boolean;
   /** Whether the live store data has arrived in this tab ('unavailable': the last try failed). */
   catalogStatus: CatalogStatus;
   setProductDiscontinued: (productId: string, discontinued: boolean) => Promise<{ ok: boolean; error?: string }>;
@@ -1030,10 +1032,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     () => new Set(categories.filter(c => !c.active).map(c => c.id)),
     [categories]
   );
+  const isCatalogueMissing = catalogStatus !== 'ready' && products === INITIAL_PRODUCTS;
   // Listings hide discontinued products and products of hidden categories.
   const catalogProducts = React.useMemo(
-    () => products.filter(p => !p.discontinued && !inactiveCategoryIds.has(p.category)),
-    [products, inactiveCategoryIds]
+    () =>
+      isCatalogueMissing
+        ? []
+        : products.filter(p => !p.discontinued && !inactiveCategoryIds.has(p.category)),
+    [products, inactiveCategoryIds, isCatalogueMissing]
   );
 
   const saveCategories = async (list: CategoryDef[]) => {
@@ -1829,6 +1835,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updateOrderStatus,
         deleteOrder,
         catalogProducts,
+        isCatalogueMissing,
         catalogStatus,
         categories,
         activeCategories,
