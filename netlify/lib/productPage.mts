@@ -92,7 +92,7 @@ export function renderProductPage(input: ProductPageInput): ProductPageResult {
   const visibleCategories = new Set(getActiveCategories().map((c) => c.id));
 
   const products = (
-    sanitizeProducts(normalizeProductList(input.products), { includeCosts: false, includeLicenseKeys: false }) as Product[]
+    sanitizeProducts(normalizeProductList(input.products), { includeCosts: false, includeLicenseKeys: false, includeStock: false }) as Product[]
   ).filter((p) => p && typeof p.id === "string" && typeof p.name === "string");
 
   const found = findProductByRouteParam(products, input.routeParam);

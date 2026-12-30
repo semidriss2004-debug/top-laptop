@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useCart } from '../context/CartContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useStore } from '../context/StoreContext';
-import { Order, PaymentMethod, DeliveryMethod } from '../types';
+import { Order, PaymentMethod } from '../types';
 import { trackInitiateCheckout, trackPurchase } from '../utils/metaPixel';
 import { OrderSubmissionError, newOrderIdempotencyKey, type OrderPriceChange, type OrderQuote } from '../services/storage';
 import { 
@@ -21,6 +21,7 @@ import {
   Package
 } from 'lucide-react';
 import { normalizeAlgerianPhone } from '../utils/phone';
+import { companiesForWilaya, deliveryToConfirmLabel, quoteDelivery } from '../utils/deliveryPricing';
 
 interface CheckoutModalProps {
   isOpen: boolean;
@@ -37,7 +38,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   onClose,
   onOrderSuccess
 }) => {
-  const { items, subtotalDZD, clearCart } = useCart();
+  const { items, subtotalDZD, clearCart, delivery, setDelivery } = useCart();
   const { t, language } = useLanguage();
   const { wilayas, deliveryCompanies, createOrder, currentEmployee, hasPermission } = useStore();
   const canAcceptOrders = Boolean(currentEmployee) && hasPermission('manage_orders');
@@ -45,16 +46,15 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
-  const [selectedWilayaCode, setSelectedWilayaCode] = useState<number>(16); // Default 16 - Alger
-  const [selectedCommuneName, setSelectedCommuneName] = useState<string>('Alger Centre');
+  // Wilaya, company and method are shared with the cart, so both show the same price.
+  const selectedWilayaCode = delivery.wilayaCode;
+  const [selectedCommuneName, setSelectedCommuneName] = useState<string>('');
   // Free-text commune, used when the customer's commune is not in the list ("Autre").
   const [otherCommuneName, setOtherCommuneName] = useState('');
   // Hidden anti-spam field: people never see or fill it, automated scripts often do.
   const [hpValue, setHpValue] = useState('');
   const [address, setAddress] = useState('');
   const [notes, setNotes] = useState('');
-  const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethod>('home');
-  const [selectedCompanyId, setSelectedCompanyId] = useState<string>('yalidine');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cod');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -86,32 +86,23 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   // Available communes for current wilaya
   const currentCommunes = currentWilaya?.communes || [];
 
-  // Active delivery companies that support this wilaya
-  const availableCompanies = useMemo(() => {
-    const supported = (deliveryCompanies || []).filter(comp => {
-      if (!comp.isActive) return false;
-      const pricing = comp.wilayaPricing?.[selectedWilayaCode];
-      return pricing ? pricing.isSupported : true;
-    });
-    return supported.length > 0 ? supported : (deliveryCompanies || []).filter(c => c.isActive);
-  }, [deliveryCompanies, selectedWilayaCode]);
+  // The one delivery price calculation, shared with the cart and the server.
+  const availableCompanies = useMemo(
+    () => companiesForWilaya(deliveryCompanies, selectedWilayaCode),
+    [deliveryCompanies, selectedWilayaCode]
+  );
+  const quote = quoteDelivery(deliveryCompanies, delivery);
+  const { company: activeCompany, method: deliveryMethod } = quote;
+  const deliveryFeePending = quote.fee === null;
+  const deliveryFee = quote.fee ?? 0;
 
-  // Selected company object
-  const activeCompany = useMemo(() => {
-    return (
-      availableCompanies.find(c => c.id === selectedCompanyId) ||
-      availableCompanies[0] ||
-      (deliveryCompanies || [])[0]
-    );
-  }, [availableCompanies, selectedCompanyId, deliveryCompanies]);
-
-  // Calculate live delivery fee from chosen company and method
-  const deliveryFee = useMemo(() => {
-    if (!activeCompany) return 800;
-    const pricing = activeCompany.wilayaPricing?.[selectedWilayaCode];
-    if (!pricing) return deliveryMethod === 'home' ? 800 : 500;
-    return deliveryMethod === 'home' ? pricing.homePriceDZD : pricing.stopDeskPriceDZD;
-  }, [activeCompany, selectedWilayaCode, deliveryMethod]);
+  // Keep the commune valid when the wilaya changes, here or in the cart.
+  useEffect(() => {
+    if (selectedCommuneName === OTHER_COMMUNE_VALUE) return;
+    if (!currentCommunes.some(c => c.nameFr === selectedCommuneName)) {
+      setSelectedCommuneName(currentCommunes[0]?.nameFr || '');
+    }
+  }, [currentWilaya]);
 
   useEffect(() => {
     if (isOpen && items.length > 0) {
@@ -126,6 +117,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   const totalAmount = subtotalDZD + deliveryFee;
   const formatPrice = (price: number) => price.toLocaleString('fr-DZ') + ' ' + t('dzd');
+  const deliveryPrice = (fee: number | null) => (fee === null ? deliveryToConfirmLabel(language) : formatPrice(fee));
+  const excludingDelivery = language === 'ar' ? ' (دون التوصيل)' : ' (hors livraison)';
 
   // Validate Algerian phone number (05, 06, 07, landline 02-04, or +213)
   const validatePhone = (num: string) => Boolean(normalizeAlgerianPhone(num));
@@ -218,8 +211,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           nameAr: chosenCommune.nameAr
         },
         address: address.trim(),
-        deliveryCompanyId: activeCompany?.id || 'yalidine',
-        deliveryCompanyName: activeCompany?.name || 'Yalidine Express',
+        deliveryCompanyId: activeCompany?.id || '',
+        deliveryCompanyName: activeCompany?.name || '',
         deliveryMethod,
         items: orderItems,
         subtotalDZD: approvedQuote ? approvedQuote.subtotalDZD : subtotalDZD,
@@ -349,7 +342,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               ))}
               <div className="flex justify-between gap-2 text-slate-300">
                 <span>{language === 'ar' ? 'رسوم التوصيل' : 'Livraison'}</span>
-                <span>{formatPrice(priceReview.quote.deliveryFeeDZD)}</span>
+                <span>{deliveryPrice(priceReview.quote.deliveryFeePending ? null : priceReview.quote.deliveryFeeDZD)}</span>
               </div>
               <div className="flex justify-between gap-2 font-black text-white">
                 <span>{language === 'ar' ? 'المجموع الجديد' : 'Nouveau total'}</span>
@@ -421,14 +414,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               <select
                 value={selectedWilayaCode}
                 onChange={(e) => {
-                  const code = Number(e.target.value);
-                  setSelectedWilayaCode(code);
-                  const w = wilayas.find(item => item.code === code);
-                  if (w && w.communes && w.communes.length > 0) {
-                    setSelectedCommuneName(w.communes[0].nameFr);
-                  } else {
-                    setSelectedCommuneName('Centre');
-                  }
+                  setDelivery({ wilayaCode: Number(e.target.value) });
+                  setSelectedCommuneName('');
                 }}
                 className="w-full bg-[#050A14] text-white text-xs sm:text-sm rounded-xl px-3 py-2.5 border border-blue-900/60 focus:border-cyan-400 focus:outline-none"
               >
@@ -506,10 +493,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   type="button"
                   key={comp.id}
                   onClick={() => {
-                    setSelectedCompanyId(comp.id);
-                    if (!comp.supportsStopDesk && deliveryMethod === 'stopdesk') {
-                      setDeliveryMethod('home');
-                    }
+                    setDelivery({ companyId: comp.id });
                   }}
                   className={`p-2.5 rounded-xl border text-xs font-bold transition-all text-center flex flex-col items-center justify-center gap-1 cursor-pointer ${
                     activeCompany?.id === comp.id
@@ -526,7 +510,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setDeliveryMethod('home')}
+                onClick={() => setDelivery({ method: 'home' })}
                 className={`p-3 rounded-xl border text-xs font-bold transition-all flex items-center justify-between cursor-pointer ${
                   deliveryMethod === 'home'
                     ? 'bg-blue-950 border-cyan-400 text-cyan-300 shadow-sm'
@@ -538,26 +522,26 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   <span>{language === 'ar' ? 'توصيل للمنزل (À Domicile)' : 'À Domicile'}</span>
                 </div>
                 <span className="font-mono">
-                  {formatPrice(activeCompany?.wilayaPricing?.[selectedWilayaCode]?.homePriceDZD ?? 800)}
+                  {deliveryPrice(quote.homePrice)}
                 </span>
               </button>
 
               <button
                 type="button"
-                disabled={activeCompany ? !activeCompany.supportsStopDesk : false}
-                onClick={() => setDeliveryMethod('stopdesk')}
+                disabled={activeCompany?.supportsStopDesk === false}
+                onClick={() => setDelivery({ method: 'stopdesk' })}
                 className={`p-3 rounded-xl border text-xs font-bold transition-all flex items-center justify-between cursor-pointer ${
                   deliveryMethod === 'stopdesk'
                     ? 'bg-blue-950 border-cyan-400 text-cyan-300 shadow-sm'
                     : 'bg-[#080F1C] border-blue-900/40 text-slate-400'
-                } ${activeCompany && !activeCompany.supportsStopDesk ? 'opacity-40 cursor-not-allowed' : ''}`}
+                } ${activeCompany?.supportsStopDesk === false ? 'opacity-40 cursor-not-allowed' : ''}`}
               >
                 <div className="flex items-center gap-2">
                   <Package className="w-4 h-4" />
                   <span>{language === 'ar' ? 'مكتب التوصيل (Stop Desk)' : 'Point Relais (Stop Desk)'}</span>
                 </div>
                 <span className="font-mono">
-                  {formatPrice(activeCompany?.wilayaPricing?.[selectedWilayaCode]?.stopDeskPriceDZD ?? 500)}
+                  {deliveryPrice(quote.stopDeskPrice)}
                 </span>
               </button>
             </div>
@@ -663,13 +647,16 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             <div className="flex justify-between text-slate-400">
               <span>
                 {language === 'ar'
-                  ? `سعر التوصيل (${activeCompany?.name || 'Yalidine'} - ${currentWilaya.nameAr}) :`
-                  : `Frais de port (${activeCompany?.name || 'Yalidine'} - ${currentWilaya.nameFr}) :`}
+                  ? `سعر التوصيل (${activeCompany?.name || ''} - ${currentWilaya.nameAr}) :`
+                  : `Frais de port (${activeCompany?.name || ''} - ${currentWilaya.nameFr}) :`}
               </span>
-              <span className="font-mono text-cyan-300">{formatPrice(deliveryFee)}</span>
+              <span className="font-mono text-cyan-300">{deliveryPrice(quote.fee)}</span>
             </div>
             <div className="flex justify-between text-base font-bold text-white pt-2 border-t border-blue-900/40">
-              <span>{t('total')}</span>
+              <span>
+                {t('total')}
+                {deliveryFeePending && <span className="text-xs font-normal text-slate-400">{excludingDelivery}</span>}
+              </span>
               <span className="text-xl font-black text-cyan-400 font-mono">
                 {formatPrice(totalAmount)}
               </span>

@@ -1,4 +1,5 @@
 ﻿import React from 'react';
+import { deliveryToConfirmLabel } from '../utils/deliveryPricing';
 import { Order } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import { useStore } from '../context/StoreContext';
@@ -37,6 +38,7 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({ 
       .map(i => `• ${i.name} (x${i.quantity}) - ${formatPrice(i.priceDZD * i.quantity)}`)
       .join('\n');
 
+    const deliveryLine = order.deliveryFeePending ? deliveryToConfirmLabel(language) : formatPrice(order.deliveryFeeDZD);
     const message = language === 'ar'
       ? `*طلب جديد من ${siteConfig.storeName}*\n` +
         `--------------------------------\n` +
@@ -47,7 +49,7 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({ 
         `*العنوان:* ${order.address}\n\n` +
         `*الأجهزة المطلوبة:*\n${itemsList}\n\n` +
         `*المجموع الفرعي:* ${formatPrice(order.subtotalDZD)}\n` +
-        `*مصاريف الشحن (69 ولاية):* ${formatPrice(order.deliveryFeeDZD)}\n` +
+        `*مصاريف الشحن (69 ولاية):* ${deliveryLine}\n` +
         `*المجموع الكلي:* ${formatPrice(order.totalDZD)}\n` +
         `*طريقة الدفع:* ${order.paymentMethod === 'cod' ? 'الدفع عند الاستلام' : 'واتساب مباشر'}`
       : `*NOUVELLE COMMANDE - ${siteConfig.storeName}*\n` +
@@ -59,7 +61,7 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({ 
         `*Adresse :* ${order.address}\n\n` +
         `*Articles commandés :*\n${itemsList}\n\n` +
         `*Sous-total :* ${formatPrice(order.subtotalDZD)}\n` +
-        `*Livraison (69 Wilayas) :* ${formatPrice(order.deliveryFeeDZD)}\n` +
+        `*Livraison (69 Wilayas) :* ${deliveryLine}\n` +
         `*Total à régler :* ${formatPrice(order.totalDZD)}\n` +
         `*Paiement :* ${order.paymentMethod === 'cod' ? 'Cash à la livraison (COD)' : 'Confirmation WhatsApp'}`;
 

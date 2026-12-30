@@ -8,6 +8,9 @@
 // ============================================================================
 
 import { officialWilayaCode } from "../../src/data/wilayas.ts";
+import { quoteDelivery } from "../../src/utils/deliveryPricing.ts";
+import { isOrderable } from "../../src/utils/stockAvailability.ts";
+import { orderProductProfit } from "../../src/utils/orderProfit.ts";
 import { randomInt } from "node:crypto";
 import { normalizeAlgerianPhone } from "./phone.mts";
 
@@ -36,7 +39,9 @@ export interface DeliveryCompanyRecord {
   id: string;
   name?: string;
   isActive?: boolean;
-  wilayaPricing?: Record<string, { homePriceDZD?: number; stopDeskPriceDZD?: number; isSupported?: boolean }>;
+  supportsHomeDelivery?: boolean;
+  supportsStopDesk?: boolean;
+  wilayaPricing?: Record<string, { homePriceDZD?: number | null; stopDeskPriceDZD?: number | null; isSupported?: boolean }>;
   [key: string]: unknown;
 }
 
@@ -59,6 +64,8 @@ export interface OrderQuote {
   items: Array<{ productId: string; name: string; quantity: number; priceDZD: number; lineTotalDZD: number }>;
   subtotalDZD: number;
   deliveryFeeDZD: number;
+  /** The shop has not entered this delivery price: the total excludes it. */
+  deliveryFeePending?: boolean;
   totalDZD: number;
 }
 
@@ -92,36 +99,10 @@ function money(v: unknown): number {
   return Number.isFinite(n) && n >= 0 ? Math.round(n) : 0;
 }
 
-/**
- * Mirrors the checkout's fee rule: the chosen active company's price for the
- * wilaya and method; 800 DZD (home) / 500 DZD (stop desk) when no price exists.
- */
-export function computeDeliveryFee(
-  companies: DeliveryCompanyRecord[],
-  companyId: string,
-  wilayaCode: number,
-  method: DeliveryMethod
-): { fee: number; company: DeliveryCompanyRecord | null } {
-  const active = companies.filter((c) => c && c.isActive !== false);
-  const supported = active.filter((c) => {
-    const pricing = c.wilayaPricing?.[String(wilayaCode)];
-    return pricing ? pricing.isSupported !== false : true;
-  });
-  const pool = supported.length > 0 ? supported : active;
-  const company = pool.find((c) => c.id === companyId) || pool[0] || companies[0] || null;
-  if (!company) return { fee: method === "home" ? 800 : 500, company: null };
-  const pricing = company.wilayaPricing?.[String(wilayaCode)];
-  if (!pricing) return { fee: method === "home" ? 800 : 500, company };
-  return {
-    fee: money(method === "home" ? pricing.homePriceDZD : pricing.stopDeskPriceDZD),
-    company,
-  };
-}
-
 export function isProductOrderable(p: ProductRecord): boolean {
-  // Discontinued products cannot be ordered (Stage 7 adds the flag). Zero stock
+  // Only a product the shop stopped or marked unavailable is refused; zero stock
   // never blocks an order.
-  return p.discontinued !== true;
+  return isOrderable(p as { discontinued?: boolean; unavailable?: boolean });
 }
 
 /**
@@ -224,11 +205,23 @@ export function buildServerOrder(args: {
     nameAr: str(communeIn.nameAr, 120) || str(communeIn.nameFr, 120) || "المركز",
   };
 
-  const deliveryMethod: DeliveryMethod = input.deliveryMethod === "stopdesk" ? "stopdesk" : "home";
-  const { fee, company } = computeDeliveryFee(companies, str(input.deliveryCompanyId, 80), wilayaCode, deliveryMethod);
+  const delivery = quoteDelivery(companies, {
+    companyId: str(input.deliveryCompanyId, 80),
+    wilayaCode,
+    method: input.deliveryMethod === "stopdesk" ? "stopdesk" : "home",
+  });
+  const { company, method: deliveryMethod } = delivery;
+  const deliveryFeePending = delivery.fee === null;
+  const fee = delivery.fee ?? 0;
   const total = subtotal + fee;
 
-  const quote: OrderQuote = { items: quoteItems, subtotalDZD: subtotal, deliveryFeeDZD: fee, totalDZD: total };
+  const quote: OrderQuote = {
+    items: quoteItems,
+    subtotalDZD: subtotal,
+    deliveryFeeDZD: fee,
+    ...(deliveryFeePending ? { deliveryFeePending: true } : {}),
+    totalDZD: total,
+  };
 
   const clientFee = typeof input.deliveryFeeDZD === "number" ? Math.round(input.deliveryFeeDZD) : null;
   const clientTotal = typeof input.totalDZD === "number" ? Math.round(input.totalDZD) : null;
@@ -265,11 +258,11 @@ export function buildServerOrder(args: {
     items,
     subtotalDZD: subtotal,
     deliveryFeeDZD: fee,
+    ...(deliveryFeePending ? { deliveryFeePending: true } : {}),
     discountDZD: 0,
     totalDZD: total,
     totalPurchaseCostDZD: purchaseCost,
-    // Same formula the checkout used before: total - purchase cost - discount.
-    netProfitDZD: total - purchaseCost,
+    netProfitDZD: orderProductProfit({ totalDZD: total, deliveryFeeDZD: fee, totalPurchaseCostDZD: purchaseCost }),
     paymentMethod: input.paymentMethod === "whatsapp" ? "whatsapp" : "cod",
     paymentStatus: "pending",
     status: "new",

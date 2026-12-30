@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { CommercialDocType, Order, OrderStatus, RecycleBinEntry } from '../../types';
 import { useStore } from '../../context/StoreContext';
+import { orderProductProfit } from '../../utils/orderProfit';
 import { useLanguage } from '../../context/LanguageContext';
 import { BonDeLivraisonModal } from '../documents/BonDeLivraisonModal';
 import { buildTelUrl, buildWhatsAppUrl } from '../../utils/contactLinks';
@@ -67,10 +68,19 @@ export const OrdersManager: React.FC<OrdersManagerProps> = ({ onCreateCommercial
   const [statusErrors, setStatusErrors] = useState<Record<string, string>>({});
   const [pendingStatus, setPendingStatus] = useState<string | null>(null);
 
-  const handleStatusChange = async (orderId: string, status: OrderStatus) => {
+  // Acceptance refused for lack of stock: the employee may confirm it anyway.
+  const [shortageStatus, setShortageStatus] = useState<Record<string, OrderStatus>>({});
+
+  const handleStatusChange = async (orderId: string, status: OrderStatus, allowShortage = false) => {
     setPendingStatus(orderId);
-    const res = await updateOrderStatus(orderId, status);
+    const res = await updateOrderStatus(orderId, status, undefined, allowShortage);
     setPendingStatus(null);
+    setShortageStatus(prev => {
+      const next = { ...prev };
+      if (res.code === 'INSUFFICIENT_STOCK') next[orderId] = status;
+      else delete next[orderId];
+      return next;
+    });
     setStatusErrors(prev => {
       const next = { ...prev };
       if (res.ok) delete next[orderId];
@@ -341,6 +351,24 @@ export const OrdersManager: React.FC<OrdersManagerProps> = ({ onCreateCommercial
                     {statusErrors[order.id] && (
                       <span className="w-full text-[11px] text-rose-300 bg-rose-950/50 border border-rose-500/40 rounded-lg px-2 py-1">
                         {statusErrors[order.id]}
+                        {shortageStatus[order.id] && (
+                          <button
+                            type="button"
+                            disabled={pendingStatus === order.id}
+                            onClick={() => handleStatusChange(order.id, shortageStatus[order.id], true)}
+                            className="block mt-1 px-2.5 py-1 rounded-lg bg-amber-500 text-black font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            Accepter quand même — قبول الطلب رغم ذلك
+                          </button>
+                        )}
+                      </span>
+                    )}
+                    {order.stockDeduction?.missing && (
+                      <span className="w-full text-[11px] text-amber-200 bg-amber-950/40 border border-amber-500/40 rounded-lg px-2 py-1">
+                        À fournir :{' '}
+                        {Object.entries(order.stockDeduction.missing)
+                          .map(([id, qty]) => `${order.items.find(i => i.productId === id)?.name || id} × ${qty}`)
+                          .join(', ')}
                       </span>
                     )}
 
@@ -349,9 +377,12 @@ export const OrdersManager: React.FC<OrdersManagerProps> = ({ onCreateCommercial
                       <div className="text-sm sm:text-base font-black text-cyan-400 font-mono">
                         {formatPrice(order.totalDZD)}
                       </div>
+                      {order.deliveryFeePending && (
+                        <div className="text-[10px] text-amber-300">Hors livraison (prix à confirmer)</div>
+                      )}
                       {canViewCosts && (
                         <div className="text-[10px] text-emerald-400 font-mono">
-                          Gain: +{formatPrice(order.netProfitDZD || 0)}
+                          Gain: {formatPrice(orderProductProfit(order))}
                         </div>
                       )}
                     </div>

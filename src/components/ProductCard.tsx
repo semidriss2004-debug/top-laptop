@@ -1,5 +1,5 @@
 import React from 'react';
-import { isOrderable } from '../utils/stockAvailability';
+import { availabilityLabel, isOrderable } from '../utils/stockAvailability';
 import { Product } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import { useCart } from '../context/CartContext';
@@ -113,6 +113,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, onO
 
         {/* Badges in top corners */}
         <div className="absolute top-2.5 start-2.5 flex flex-col gap-1.5 z-10">
+          {!isOrderable(product) && (
+            <span className="px-2 py-0.5 rounded-md bg-slate-800 text-[10px] font-bold text-slate-200 border border-slate-600 shadow-sm">
+              {availabilityLabel(product, language)}
+            </span>
+          )}
           {hasRealDiscount(product) && (
             <span className="px-2 py-0.5 rounded-md bg-rose-600 text-[10px] font-black tracking-wide text-white shadow-sm flex items-center gap-1">
               {t('promoBadge')}

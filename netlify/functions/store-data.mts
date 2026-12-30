@@ -660,6 +660,17 @@ function protectServerOrderFields(existingRaw: unknown, merged: OrderLike[]): Or
   });
 }
 
+/** Changed only through their own actions, never by a generic product save. */
+const SERVER_OWNED_PRODUCT_FIELDS = [
+  "discontinued",
+  "discontinuedAt",
+  "discontinuedBy",
+  "reactivatedAt",
+  "unavailable",
+  "availabilityChangedAt",
+  "availabilityChangedBy",
+];
+
 /**
  * Stock of existing products is owned by the server (order acceptance, cancellation
  * and the adjustStock action). A generic products save keeps the stored stock; only
@@ -674,12 +685,13 @@ function preserveServerStock(existingRaw: unknown, incoming: unknown): unknown {
     const prev = byId.get(String(p.id));
     if (!prev) {
       // New products start on sale; discontinuing goes through productSetDiscontinued.
-      const { discontinued: _d, discontinuedAt: _a, discontinuedBy: _b, ...rest } = p;
+      const { discontinued: _d, discontinuedAt: _a, discontinuedBy: _b, limitedStock: _l, ...rest } = p;
       return rest;
     }
-    // Stock and the discontinued state are server-owned for existing products.
+    // Stock, availability and the discontinued state are server-owned for existing products.
     const next: Record<string, unknown> = { ...p, stock: prev.stock };
-    for (const f of ["discontinued", "discontinuedAt", "discontinuedBy", "reactivatedAt"]) {
+    delete next.limitedStock; // computed for visitors, never stored
+    for (const f of SERVER_OWNED_PRODUCT_FIELDS) {
       if (f in prev) next[f] = prev[f];
       else delete next[f];
     }
@@ -785,7 +797,9 @@ async function handleAuthenticatedAction(
 
   if (
     isAccountant(principal) &&
-    (body.action === "adjustStock" || body.action === "productSetDiscontinued")
+    (body.action === "adjustStock" ||
+      body.action === "productSetDiscontinued" ||
+      body.action === "productSetAvailability")
   ) {
     return json(403, { ok: false, error: "Forbidden: accountants cannot modify prices or inventory" });
   }
@@ -872,12 +886,61 @@ async function handleAuthenticatedAction(
     return json(200, { ok: true, changed: r.changed, products: sanitizeProducts(r.products, { includeCosts, includeLicenseKeys }) });
   }
 
+  // Manual availability: the only thing that makes a product "unavailable" to customers.
+  if (body.action === "productSetAvailability") {
+    const perms = principal.permissions;
+    if (!principal.isSuperAdmin && !perms.has("manage_products") && !perms.has("manage_inventory")) {
+      return json(403, { ok: false, error: "Forbidden: manage_products or manage_inventory permission required" });
+    }
+    if (typeof body.unavailable !== "boolean") return json(400, { ok: false, error: "unavailable must be true or false" });
+    const productId = typeof body.productId === "string" ? body.productId : "";
+    const unavailable = body.unavailable;
+    const iso = new Date(now).toISOString();
+    const r = await casUpdate<{ ok: true; products: Record<string, unknown>[]; name: string; changed: boolean } | { ok: false }>(
+      cas,
+      "products",
+      (current) => {
+        const envelope: Record<string, unknown> =
+          current && typeof current === "object" ? { ...(current as Record<string, unknown>) } : {};
+        const list = envelopeValue(current);
+        const products = Array.isArray(list) ? (list as Record<string, unknown>[]) : [];
+        const idx = products.findIndex((p) => p && p.id === productId);
+        if (idx < 0) return { write: false, result: { ok: false } };
+        const prev = products[idx];
+        const name = String(prev.name || productId);
+        if ((prev.unavailable === true) === unavailable) {
+          return { write: false, result: { ok: true, products, name, changed: false } };
+        }
+        const next = products.slice();
+        next[idx] = {
+          ...prev,
+          unavailable,
+          availabilityChangedAt: iso,
+          availabilityChangedBy: principal.sanitizedEmployee.name,
+          updatedAt: iso,
+        };
+        return { write: true, value: { ...envelope, updatedAt: now, value: next }, result: { ok: true, products: next, name, changed: true } };
+      }
+    );
+    if (!r.ok) return json(404, { ok: false, error: "Product not found" });
+    if (r.changed) {
+      await appendActivityLog(cas, now, {
+        action: "PRODUCT_UPDATE",
+        details: `Produit ${r.name} marqué ${unavailable ? "indisponible" : "disponible"}`,
+        targetRecord: productId,
+        principal,
+      });
+    }
+    return json(200, { ok: true, changed: r.changed, products: sanitizeProducts(r.products, { includeCosts, includeLicenseKeys }) });
+  }
+
   if (body.action === "orderStatus") {
     const r = await transitionOrderStatus(cas, {
       orderId: typeof body.orderId === "string" ? body.orderId : "",
       target: typeof body.status === "string" ? body.status : "",
       note: typeof body.note === "string" ? body.note : undefined,
       actor: actorFor(principal),
+      allowShortage: body.allowShortage === true,
       now,
     });
     if (!r.ok) return json(r.status, r);
@@ -1201,7 +1264,11 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
           if (k === "products") {
             data[k] = {
               updatedAt: envelope.updatedAt,
-              value: sanitizeProducts(normalizeProductList(envelope.value), { includeCosts, includeLicenseKeys }),
+              value: sanitizeProducts(normalizeProductList(envelope.value), {
+                includeCosts,
+                includeLicenseKeys,
+                includeStock: principal !== null,
+              }),
             };
           } else if (k === "employees" && principal) {
             const rawEmps = Array.isArray(envelope.value)

@@ -266,7 +266,7 @@ export const BonDeLivraisonModal: React.FC<BonDeLivraisonModalProps> = ({
               </div>
               <div className="flex justify-between text-slate-600">
                 <span>Frais de port ({order.wilaya.nameFr}) :</span>
-                <span className="font-mono">{formatPrice(order.deliveryFeeDZD)}</span>
+                <span className="font-mono">{order.deliveryFeePending ? 'À confirmer' : formatPrice(order.deliveryFeeDZD)}</span>
               </div>
               {order.discountDZD && order.discountDZD > 0 && (
                 <div className="flex justify-between text-rose-600 font-semibold">
