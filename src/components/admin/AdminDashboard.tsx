@@ -60,6 +60,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
     logoutEmployee,
     deleteProduct,
     setProductDiscontinued,
+    setProductAvailability,
     commercialDocuments,
     customers,
     hasPermission,
@@ -711,6 +712,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
                           {p.discontinued && (
                             <span className="ms-1.5 px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] font-bold">Arrêté</span>
                           )}
+                          {!p.discontinued && p.unavailable && (
+                            <span className="ms-1.5 px-2 py-0.5 rounded bg-amber-950 text-amber-300 text-[10px] font-bold">Indisponible</span>
+                          )}
                         </td>
 
                         <td className="p-3 text-end">
@@ -733,6 +737,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
                                 title={p.discontinued ? 'Réactiver la vente' : 'Arrêter la commercialisation (masqué du catalogue, URL conservée)'}
                               >
                                 {p.discontinued ? 'Réactiver' : 'Arrêter'}
+                              </button>
+                            )}
+                            {!p.discontinued && (currentEmployee?.role === 'SUPER_ADMIN' || hasPermission('manage_products') || hasPermission('manage_inventory')) && (
+                              <button
+                                onClick={async () => {
+                                  const r = await setProductAvailability(p.id, !p.unavailable);
+                                  if (!r.ok) window.alert(r.error || 'Erreur');
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg bg-blue-950/60 hover:bg-blue-900 text-slate-300 hover:text-white cursor-pointer text-[11px] font-bold"
+                                title={p.unavailable ? 'Remettre en vente (toujours dans le catalogue)' : 'Marquer indisponible temporairement (reste dans le catalogue)'}
+                              >
+                                {p.unavailable ? 'Disponible' : 'Indisponible'}
                               </button>
                             )}
                             <button

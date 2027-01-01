@@ -11,7 +11,7 @@ import type { Rec } from "./records.mts";
 const PRODUCT_FIELDS = [
   "id", "sku", "barcode", "name", "brand", "category", "subcategory", "priceDZD", "originalPriceDZD", "stock", "minStockAlert",
   "warrantyMonths", "condition", "status", "isFeatured", "images", "description", "processor", "ram", "storage", "gpu",
-  "screenSize", "discontinued", "isDigital", "digitalDetails", "bagDetails", "recommendedAccessoryIds", "createdAt", "updatedAt",
+  "screenSize", "discontinued", "unavailable", "isDigital", "digitalDetails", "bagDetails", "recommendedAccessoryIds", "createdAt", "updatedAt",
 ] as const;
 const DIGITAL_FIELDS = ["subcategory", "licenseType", "duration", "devicesCount", "activationInstructions", "isAutoDelivery"] as const;
 const BAG_FIELDS = ["subcategory", "compatibleSizes", "material", "color", "isWaterResistant"] as const;
