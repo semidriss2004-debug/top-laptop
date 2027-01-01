@@ -33,7 +33,7 @@ import {
 import { getCategoryLabel } from './utils/productRecommendations';
 import { markProductPagePending, updateSeoMetadata } from './utils/seo';
 import { readInitialProduct } from './utils/initialProduct';
-import { getProductRouteState, resolveRouteProduct } from './utils/productRouteState';
+import { getListingState, getProductRouteState, resolveRouteProduct } from './utils/productRouteState';
 import { buildSearchIndex, matchesKeywords, splitSearchKeywords } from './utils/searchSuggestions';
 import {
   Laptop,
@@ -47,13 +47,12 @@ import {
 import { hasRealDiscount } from './utils/pricing';
 import { useBackButtonClose } from './utils/backButton';
 import { NotFoundPage } from './components/NotFoundPage';
-import { ProductUnavailable } from './components/ProductUnavailable';
+import { CatalogueUnavailable } from './components/CatalogueUnavailable';
 import { onCategoriesChange } from './utils/categoryRegistry';
 import { isPlainLeftClick } from './utils/linkClick';
 import { PolicyPage } from './components/PolicyPage';
 import { POLICIES, POLICIES_CONFIRMED, type PolicyId } from './data/policies';
 import { categoriesWithProducts } from './utils/storefront';
-import { INITIAL_PRODUCTS } from './data/initialProducts';
 
 const ADMIN_RELOAD_KEY = 'top_laptop_admin_reload';
 
@@ -74,11 +73,14 @@ const AdminDashboard = lazy(async () => {
 
 type SortOption = 'default' | 'newest' | 'price_asc' | 'price_desc' | 'promo';
 
+const NO_PRODUCTS: Product[] = [];
+
 const StorefrontContent: React.FC = () => {
   // `products` includes discontinued items (their URLs stay live); listings use the catalogue.
   const {
-    products,
+    products: storedProducts,
     catalogProducts,
+    isCatalogueMissing,
     catalogStatus,
     refreshFromCloud,
     activeCategories,
@@ -86,6 +88,8 @@ const StorefrontContent: React.FC = () => {
     settings,
     deliveryCompanies,
   } = useStore();
+  // The built-in demo products are never shown to visitors.
+  const products = isCatalogueMissing ? NO_PRODUCTS : storedProducts;
   const { addToCart, isCartOpen, setIsCartOpen } = useCart();
   const { t, language } = useLanguage();
   const { activeTheme, previewThemeId, stopPreview, setTheme } = useTheme();
@@ -212,12 +216,14 @@ const StorefrontContent: React.FC = () => {
 
   // On a very slow connection, offer a retry instead of an endless loading screen.
   const isProductPending = productRouteState === 'loading' || productRouteState === 'unavailable';
+  const listingState = getListingState({ isCatalogueMissing, catalogStatus, isSlow: isCatalogSlow });
+  const isWaitingForCatalogue = isProductPending || isCatalogueMissing;
   useEffect(() => {
     setIsCatalogSlow(false);
-    if (!isProductPending) return;
+    if (!isWaitingForCatalogue) return;
     const timer = setTimeout(() => setIsCatalogSlow(true), 15000);
     return () => clearTimeout(timer);
-  }, [routeProductParam, isProductPending]);
+  }, [routeProductParam, isWaitingForCatalogue]);
 
   // Synchronize dynamic SEO metadata, Canonical URLs, Open Graph/Twitter cards, and Schema.org JSON-LD
   useEffect(() => {
@@ -399,10 +405,6 @@ const StorefrontContent: React.FC = () => {
     sortBy
   ]);
 
-  // First visit: until the live catalogue answers, `products` is still the built-in
-  // demo list (laptops the shop may not sell). Show placeholders instead.
-  const isShowingDemoCatalogue = catalogStatus === 'loading' && products === INITIAL_PRODUCTS;
-
   const handleAdminClick = () => {
     if (isAdminAuthenticated) {
       setIsAdminViewOpen(true);
@@ -478,7 +480,7 @@ const StorefrontContent: React.FC = () => {
 
       {/* Header */}
       <Header
-        isLoading={isShowingDemoCatalogue}
+        isLoading={isCatalogueMissing}
         onOpenTracking={() => setIsTrackingOpen(true)}
         onOpenContact={() => setIsContactOpen(true)}
         searchQuery={searchQuery}
@@ -522,12 +524,7 @@ const StorefrontContent: React.FC = () => {
             </div>
           </div>
         ) : productRouteState === 'unavailable' ? (
-          <ProductUnavailable
-            onRetry={() => {
-              setIsCatalogSlow(false);
-              refreshFromCloud().catch(() => {});
-            }}
-          />
+          <CatalogueUnavailable kind="product" onRetry={refreshFromCloud} />
         ) : (
           <NotFoundPage kind="product" onGoHome={handleGoHome} />
         )
@@ -539,12 +536,14 @@ const StorefrontContent: React.FC = () => {
         ) : (
           <div className="flex-1 min-h-[50vh]" aria-busy="true" />
         )
+      ) : listingState === 'unavailable' ? (
+        <CatalogueUnavailable kind="catalogue" onRetry={refreshFromCloud} />
       ) : (
         <>
           {/* Entry screen: what the shop sells, one product, order button */}
           {selectedCategory === 'all' && (
             <Hero
-              isLoading={isShowingDemoCatalogue}
+              isLoading={isCatalogueMissing}
               onScrollToCatalog={scrollToCatalog}
               onSelectProduct={handleOpenProductPage}
               onOrderProduct={(prod) => {
@@ -556,7 +555,7 @@ const StorefrontContent: React.FC = () => {
 
           {/* Visual Department Bento Grid */}
           {/* On phones the header ribbon and the entry screen already list the categories. */}
-          {!isShowingDemoCatalogue && departmentCards.length > 0 && (
+          {departmentCards.length > 0 && (
           <section className="hidden sm:block max-w-7xl w-full mx-auto px-4 sm:px-6 pt-8 pb-2">
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
               {departmentCards.map(dept => {
@@ -733,7 +732,7 @@ const StorefrontContent: React.FC = () => {
 
               {/* Products Grid */}
               <div className="lg:col-span-9">
-                {isShowingDemoCatalogue ? (
+                {listingState === 'loading' ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5" aria-busy="true">
                     {[0, 1, 2].map((i) => (
                       <div key={i} className="h-80 rounded-2xl bg-[#091122] animate-pulse" />
