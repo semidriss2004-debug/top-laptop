@@ -1,3 +1,4 @@
+import { serverErrorText } from '../utils/serverErrors';
 import type { CustomerClientType, CustomerRecord, Language } from '../types';
 import {
   clearCloudSession,
@@ -150,7 +151,7 @@ export async function createCustomerInDatabase(
       if (!res.ok || !payload.ok) {
         return {
           ok: false,
-          errors: Array.isArray(payload.errors) ? payload.errors : [payload.error || 'Database write failed'],
+          errors: Array.isArray(payload.errors) ? payload.errors : [serverErrorText(res.status, payload.code) || payload.error || 'Database write failed'],
         };
       }
       if (Array.isArray(payload.customers)) {
@@ -196,7 +197,7 @@ export async function updateCustomerInDatabase(
       if (!res.ok || !payload.ok) {
         return {
           ok: false,
-          errors: Array.isArray(payload.errors) ? payload.errors : [payload.error || 'Database update failed'],
+          errors: Array.isArray(payload.errors) ? payload.errors : [serverErrorText(res.status, payload.code) || payload.error || 'Database update failed'],
         };
       }
       if (Array.isArray(payload.customers)) {
@@ -231,7 +232,7 @@ export async function deleteCustomerFromDatabase(id: string, expectedRev: number
     if (contentType.includes('application/json')) {
       const payload = await res.json();
       if (!res.ok || !payload.ok) {
-        return { ok: false, error: payload.error || 'Delete failed' };
+        return { ok: false, error: serverErrorText(res.status, payload.code) || payload.error || 'Delete failed' };
       }
       if (Array.isArray(payload.customers)) {
         await saveOfflineCustomers(payload.customers);

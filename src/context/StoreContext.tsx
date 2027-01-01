@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { serverErrorText } from '../utils/serverErrors';
 import { 
   Product, 
   Order, 
@@ -788,7 +789,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const errors: string[] | undefined = Array.isArray(data?.errors) && data.errors.length > 0 ? data.errors : undefined;
       return {
         ok: false,
-        error: status === 0 ? fallback : errors?.join(' ') || data?.error || fallback,
+        error: status === 0 ? fallback : serverErrorText(status, data?.code) || errors?.join(' ') || data?.error || fallback,
         code: data?.code,
         errors,
         data,
