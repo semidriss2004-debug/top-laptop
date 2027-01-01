@@ -13,10 +13,12 @@ import { randomBytes } from "node:crypto";
 import { casUpdate, envelopeValue, type CasCapableStore } from "./cas.mts";
 import {
   hashPasscode,
+  newPasscodeProblem,
   sanitizeEmployeesForRole,
   type AuthenticatedPrincipal,
   type ServerEmployeeRecord,
 } from "./security.mts";
+import { expectedRevOf, revOf, staleRecord, type Refusal } from "./records.mts";
 
 export const EMPLOYEE_ROLES = new Set([
   "SUPER_ADMIN",
@@ -53,7 +55,7 @@ export const EMPLOYEE_PERMISSIONS = new Set([
 
 export type EmployeeActionResult =
   | { ok: true; employees: ReturnType<typeof sanitizeEmployeesForRole>; employeeId: string }
-  | { ok: false; status: number; error: string };
+  | Refusal;
 
 type Rec = Record<string, unknown>;
 
@@ -121,7 +123,7 @@ export async function handleEmployeeAction(
     const perms = cleanPermissions(input.customPermissions ?? []);
     if (!name || !email || !EMPLOYEE_ROLES.has(role)) return fail(400, "Name, email and a valid role are required");
     if (!perms) return fail(400, "Unknown permission");
-    if (passcode.length < 6) return fail(400, "Employee passcode must be at least 6 characters");
+    if (!passcode) return fail(400, "Passcode is required when creating a new employee");
     const id = "emp-" + randomBytes(6).toString("hex");
     const record: ServerEmployeeRecord = {
       id,
@@ -137,6 +139,8 @@ export async function handleEmployeeAction(
       if (list.some((e) => e.email.toLowerCase() === email.toLowerCase())) {
         return { error: fail(409, "An employee with this email already exists") };
       }
+      const problem = newPasscodeProblem(passcode, list);
+      if (problem) return { error: fail(400, problem) };
       return { list: [...list, record], employeeId: id };
     });
   }
@@ -150,7 +154,8 @@ export async function handleEmployeeAction(
     return mutateEmployees(store, principal, now, (list) => {
       const idx = list.findIndex((e) => e.id === id);
       if (idx < 0) return { error: fail(404, "Employee not found") };
-      const next: ServerEmployeeRecord = { ...list[idx] };
+      if (body.expectedRev !== undefined && expectedRevOf(body) !== revOf(list[idx])) return { error: staleRecord(id) };
+      const next: ServerEmployeeRecord = { ...list[idx], rev: revOf(list[idx]) + 1 };
       if ("name" in changes) {
         const v = cleanText(changes.name, 120);
         if (!v) return { error: fail(400, "Name is required") };
@@ -176,7 +181,8 @@ export async function handleEmployeeAction(
       }
       if (typeof changes.passcode === "string" && changes.passcode.trim()) {
         const pc = changes.passcode.trim();
-        if (pc.length < 6) return { error: fail(400, "Employee passcode must be at least 6 characters") };
+        const problem = newPasscodeProblem(pc, list.filter((_e, i) => i !== idx));
+        if (problem) return { error: fail(400, problem) };
         next.passcodeHash = hashPasscode(pc);
         delete next.passcode; // drop any legacy plaintext credential
       }
@@ -202,7 +208,7 @@ export async function handleEmployeeAction(
         if (target.id === selfId) return { error: fail(403, "Forbidden: you cannot change your own account") };
       }
       const out = list.slice();
-      out[idx] = { ...target, isActive };
+      out[idx] = { ...target, isActive, rev: revOf(target) + 1 };
       return { list: out, employeeId: id };
     });
   }

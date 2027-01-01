@@ -247,13 +247,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
     setProductModalOpen(true);
   };
 
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
     const msg =
       language === 'ar'
         ? 'هل تريد حذف هذا المنتج نهائياً من الكتالوج؟'
         : 'Voulez-vous supprimer ce produit du catalogue ?';
     if (window.confirm(msg)) {
-      deleteProduct(id);
+      const res = await deleteProduct(id);
+      if (!res.ok) window.alert(res.error);
     }
   };
 

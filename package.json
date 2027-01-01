@@ -7,12 +7,13 @@
     "dev": "vite",
     "sitemap": "node scripts/generate-sitemap.mjs",
     "build": "node scripts/generate-sitemap.mjs && tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "typecheck": "tsc -b && tsc -p tsconfig.server.json",
+    "test": "npx --yes tsx@4 --test tests/*.test.ts tests/*.test.mts"
   },
   "dependencies": {
     "@netlify/blobs": "^11.1.9",
     "@netlify/functions": "^6.1.1",
-    "firebase": "^11.4.0",
     "lucide-react": "^1.16.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

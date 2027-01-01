@@ -41,7 +41,7 @@ export const StoreSettingsView: React.FC = () => {
 
   const [isDirty, setIsDirty] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [saveBanner, setSaveBanner] = useState<{ savedLocal: boolean; syncedCloud: boolean } | null>(null);
+  const [saveBanner, setSaveBanner] = useState<{ savedLocal: boolean; syncedCloud: boolean; error?: string } | null>(null);
 
   // Sync form state from settings ONLY when there are no unsaved edits in the form
   useEffect(() => {
@@ -120,7 +120,12 @@ export const StoreSettingsView: React.FC = () => {
   return (
     <div className="space-y-6">
       <form onSubmit={handleSubmit} className="bg-[#080F1C] p-6 rounded-2xl border border-blue-900/40 space-y-6">
-        {saveBanner && (
+        {saveBanner?.error && (
+          <div role="alert" className="p-4 rounded-xl bg-rose-950/80 border border-rose-500/60 text-rose-300 text-xs font-bold">
+            {saveBanner.error}
+          </div>
+        )}
+        {saveBanner && !saveBanner.error && (
           <div className="p-4 rounded-xl bg-emerald-950/70 border border-emerald-500/60 text-emerald-200 text-xs space-y-1.5">
             <div className="flex items-center gap-2 font-bold text-emerald-300 text-sm">
               <CheckCircle2 className="w-4 h-4 flex-shrink-0" />

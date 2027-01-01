@@ -1,4 +1,4 @@
-# The shop's real checks: type check, build and every file in tests/.
+# The shop's real checks: type check (site and server), build, tests and dependency audit.
 
 name: Tests
 
@@ -26,7 +26,31 @@ jobs:
       - run: npm ci
 
       - name: Type check and build
-        run: npx tsc -b && npx vite build
+        run: npm run typecheck && npx vite build
 
       - name: Tests
-        run: npx --yes tsx@4 --test tests/*.test.ts tests/*.test.mts
+        run: npm test
+
+      - name: Known vulnerabilities in production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+  browser:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install the test browser
+        run: npm install --no-save --no-package-lock playwright@1.63.0 && npx playwright install --with-deps chromium
+
+      - name: Admin panel in a browser (in-memory store, invented data)
+        env:
+          VITE_TEST_BACKEND_ORIGIN: https://deploy-preview-0--top-laptop-dz-store.netlify.app
+        run: npx vite build --outDir .e2e-dist && npx --yes tsx@4 tests/e2e/admin.e2e.mts

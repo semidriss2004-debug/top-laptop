@@ -49,3 +49,4 @@ Thumbs.db
 
 # Local customers database (private customer data)
 data/
+.e2e-dist

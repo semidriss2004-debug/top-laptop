@@ -165,7 +165,7 @@ export const CustomersManagerView: React.FC<CustomersManagerViewProps> = ({
       };
 
       const res = editingCustomer
-        ? await updateCustomerRecord(editingCustomer.id, payload)
+        ? await updateCustomerRecord(editingCustomer.id, payload, editingCustomer.rev)
         : await createCustomerRecord(payload);
 
       if (!res.ok) {

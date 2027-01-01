@@ -1,3 +1,4 @@
+import { serverErrorText } from '../utils/serverErrors';
 import type { CustomerClientType, CustomerRecord, Language } from '../types';
 import {
   clearCloudSession,
@@ -28,6 +29,7 @@ function resolveApiBase(): string {
 }
 
 const API_BASE = resolveApiBase();
+const NOT_SAVED = 'لم يتم الحفظ: تعذر الاتصال بالخادم / Non enregistré : serveur injoignable.';
 
 export function validateCustomerRecord(input: Partial<CustomerRecord>): string[] {
   const errors: string[] = [];
@@ -94,6 +96,12 @@ export async function fetchCustomersFromDatabase(): Promise<{
       return { customers: [], source: 'local-offline' };
     }
 
+    // This employee may not read customers (any more): keep no copy on this device.
+    if (res.status === 403) {
+      await saveOfflineCustomers([]);
+      return { customers: [], source: 'netlify-blobs' };
+    }
+
     if (res.ok) {
       const contentType = res.headers.get('content-type') || '';
       if (contentType.includes('application/json')) {
@@ -143,7 +151,7 @@ export async function createCustomerInDatabase(
       if (!res.ok || !payload.ok) {
         return {
           ok: false,
-          errors: Array.isArray(payload.errors) ? payload.errors : [payload.error || 'Database write failed'],
+          errors: Array.isArray(payload.errors) ? payload.errors : [serverErrorText(res.status, payload.code) || payload.error || 'Database write failed'],
         };
       }
       if (Array.isArray(payload.customers)) {
@@ -157,22 +165,17 @@ export async function createCustomerInDatabase(
       }
     }
   } catch {
-    // Offline/file:// fallback
+    // reported below
   }
 
-  const fallbackRecord: CustomerRecord = {
-    ...input,
-    id: 'cust-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
-    createdAt: new Date().toISOString(),
-  };
-  const next = [fallbackRecord, ...readOfflineCustomers()];
-  await saveOfflineCustomers(next);
-  return { ok: true, customer: fallbackRecord, customers: next, source: 'local-offline' };
+  // Never pretend: a change that the server did not confirm is not saved.
+  return { ok: false, errors: [NOT_SAVED] };
 }
 
 export async function updateCustomerInDatabase(
   id: string,
-  input: Omit<CustomerRecord, 'id' | 'createdAt' | 'updatedAt'>
+  input: Omit<CustomerRecord, 'id' | 'createdAt' | 'updatedAt'>,
+  expectedRev: number
 ): Promise<{
   ok: true;
   customer: CustomerRecord;
@@ -186,7 +189,7 @@ export async function updateCustomerInDatabase(
     const res = await fetch(`${API_BASE}/${encodeURIComponent(id)}`, {
       method: 'PUT',
       headers: getCloudAuthHeaders({ 'Content-Type': 'application/json', Accept: 'application/json' }),
-      body: JSON.stringify(input),
+      body: JSON.stringify({ ...input, expectedRev }),
     });
     const contentType = res.headers.get('content-type') || '';
     if (contentType.includes('application/json')) {
@@ -194,7 +197,7 @@ export async function updateCustomerInDatabase(
       if (!res.ok || !payload.ok) {
         return {
           ok: false,
-          errors: Array.isArray(payload.errors) ? payload.errors : [payload.error || 'Database update failed'],
+          errors: Array.isArray(payload.errors) ? payload.errors : [serverErrorText(res.status, payload.code) || payload.error || 'Database update failed'],
         };
       }
       if (Array.isArray(payload.customers)) {
@@ -208,30 +211,20 @@ export async function updateCustomerInDatabase(
       }
     }
   } catch {
-    // Offline fallback
+    // reported below
   }
 
-  const existing = readOfflineCustomers();
-  const idx = existing.findIndex((c) => c.id === id);
-  if (idx === -1) return { ok: false, errors: ['Customer not found'] };
-  const updated: CustomerRecord = {
-    ...existing[idx],
-    ...input,
-    updatedAt: new Date().toISOString(),
-  };
-  const next = [...existing];
-  next[idx] = updated;
-  await saveOfflineCustomers(next);
-  return { ok: true, customer: updated, customers: next, source: 'local-offline' };
+  // Never pretend: a change that the server did not confirm is not saved.
+  return { ok: false, errors: [NOT_SAVED] };
 }
 
-export async function deleteCustomerFromDatabase(id: string): Promise<{
+export async function deleteCustomerFromDatabase(id: string, expectedRev: number): Promise<{
   ok: true;
   customers: CustomerRecord[];
   source: CustomerDbSource;
 } | { ok: false; error: string }> {
   try {
-    const res = await fetch(`${API_BASE}/${encodeURIComponent(id)}`, {
+    const res = await fetch(`${API_BASE}/${encodeURIComponent(id)}?expectedRev=${expectedRev}`, {
       method: 'DELETE',
       headers: getCloudAuthHeaders({ Accept: 'application/json' }),
     });
@@ -239,7 +232,7 @@ export async function deleteCustomerFromDatabase(id: string): Promise<{
     if (contentType.includes('application/json')) {
       const payload = await res.json();
       if (!res.ok || !payload.ok) {
-        return { ok: false, error: payload.error || 'Delete failed' };
+        return { ok: false, error: serverErrorText(res.status, payload.code) || payload.error || 'Delete failed' };
       }
       if (Array.isArray(payload.customers)) {
         await saveOfflineCustomers(payload.customers);
@@ -251,12 +244,11 @@ export async function deleteCustomerFromDatabase(id: string): Promise<{
       }
     }
   } catch {
-    // Offline fallback
+    // reported below
   }
 
-  const next = readOfflineCustomers().filter((c) => c.id !== id);
-  await saveOfflineCustomers(next);
-  return { ok: true, customers: next, source: 'local-offline' };
+  // Never pretend: a change that the server did not confirm is not saved.
+  return { ok: false, error: NOT_SAVED };
 }
 
 export function getClientTypeLabel(type: CustomerClientType, lang: Language): string {

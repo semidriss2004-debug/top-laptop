@@ -280,8 +280,8 @@ export const DocumentsManagerView: React.FC<DocumentsManagerViewProps> = ({
     setFormOpen(true);
   };
 
-  const handleIssue = (doc: CommercialDocument) => {
-    const res = issueCommercialDocument(doc.id);
+  const handleIssue = async (doc: CommercialDocument) => {
+    const res = await issueCommercialDocument(doc.id);
     if (!res.ok) {
       showFeedback('err', res.errors[0]);
       return;
@@ -289,8 +289,8 @@ export const DocumentsManagerView: React.FC<DocumentsManagerViewProps> = ({
     showFeedback('ok', `${res.document.number} émis officiellement !`);
   };
 
-  const handleDuplicate = (doc: CommercialDocument) => {
-    const res = duplicateCommercialDocument(doc.id);
+  const handleDuplicate = async (doc: CommercialDocument) => {
+    const res = await duplicateCommercialDocument(doc.id);
     if (!res.ok) {
       showFeedback('err', res.errors[0]);
       return;
@@ -298,7 +298,7 @@ export const DocumentsManagerView: React.FC<DocumentsManagerViewProps> = ({
     showFeedback('ok', `Dupliqué en brouillon : ${res.document.number}`);
   };
 
-  const handleConvert = (doc: CommercialDocument, targetType: CommercialDocType) => {
+  const handleConvert = async (doc: CommercialDocument, targetType: CommercialDocType) => {
     if (targetType === 'receipt' && doc.type === 'facture') {
       // Open modal so user/cashier can choose partial or full amount & payment method
       setActiveSubTab('receipt');
@@ -310,7 +310,7 @@ export const DocumentsManagerView: React.FC<DocumentsManagerViewProps> = ({
       return;
     }
 
-    const res = convertCommercialDocument(doc.id, targetType, false);
+    const res = await convertCommercialDocument(doc.id, targetType, false);
     if (!res.ok) {
       showFeedback('err', res.errors[0]);
       return;
@@ -319,9 +319,9 @@ export const DocumentsManagerView: React.FC<DocumentsManagerViewProps> = ({
     showFeedback('ok', `Conversion réussie : ${doc.number} → ${res.document.number} (Brouillon prêt)`);
   };
 
-  const handleConfirmCancel = () => {
+  const handleConfirmCancel = async () => {
     if (!cancelTarget) return;
-    const res = cancelCommercialDocument(cancelTarget.id, cancelReason);
+    const res = await cancelCommercialDocument(cancelTarget.id, cancelReason);
     if (!res.ok) {
       showFeedback('err', res.errors[0]);
     } else {
@@ -664,12 +664,13 @@ export const DocumentsManagerView: React.FC<DocumentsManagerViewProps> = ({
                               canBL && (
                                 <select
                                   value={doc.status}
-                                  onChange={(e) =>
-                                    updateBLStatus(
+                                  onChange={async (e) => {
+                                    const res = await updateBLStatus(
                                       doc.id,
                                       e.target.value as 'prepared' | 'delivered' | 'returned'
-                                    )
-                                  }
+                                    );
+                                    if (!res.ok) showFeedback('err', res.errors[0]);
+                                  }}
                                   className="block mt-1 bg-[#050A14] text-[10px] text-cyan-300 rounded px-1.5 py-0.5 border border-blue-900/60"
                                 >
                                   <option value="prepared">Préparé</option>

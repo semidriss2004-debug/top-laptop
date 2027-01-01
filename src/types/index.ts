@@ -138,6 +138,8 @@ export interface BagDetails {
 // PRODUCT ENTITY (WITH FINANCIALS & BARCODES)
 // ==========================================
 export interface Product {
+  /** Revision counter kept by the server; sent back with a change so that a stale one is refused. */
+  rev?: number;
   id: string;
   sku: string;
   barcode: string;
@@ -201,6 +203,8 @@ export interface Commune {
 }
 
 export interface Wilaya {
+  /** Revision counter kept by the server; sent back with a change so that a stale one is refused. */
+  rev?: number;
   code: number;
   nameFr: string;
   nameAr: string;
@@ -221,6 +225,8 @@ export interface WilayaDeliveryPrice {
 }
 
 export interface DeliveryCompany {
+  /** Revision counter kept by the server; sent back with a change so that a stale one is refused. */
+  rev?: number;
   id: string;
   name: string;
   logoUrl?: string;
@@ -454,20 +460,25 @@ export interface StoreSettings {
   lastBackupDate?: string;
 }
 
-export interface DatabaseBackup {
+export type BackupEncryption = 'on' | 'off' | 'invalid';
+export type RestoreMode = 'missing' | 'overwrite';
+
+/** A backup kept by the server; its content is never sent unless it is downloaded. */
+export interface ServerBackup {
   id: string;
-  timestamp: string;
-  version: string;
-  dataHash: string;
-  summary: {
-    productsCount: number;
-    ordersCount: number;
-    employeesCount: number;
-    deliveryCompaniesCount: number;
-    documentsCount?: number;
-    customersCount?: number;
-  };
-  dataJson: string; // Serialized complete snapshot
+  createdAt: string;
+  kind: 'auto' | 'manual' | 'pre-restore';
+  encrypted: boolean;
+  consistent: boolean;
+  createdBy?: string;
+  keys: Record<string, { count: number }>;
+}
+
+export interface RestoreResult {
+  mode: RestoreMode;
+  dryRun: boolean;
+  report: Record<string, { added: number; overwritten: number; unchanged: number }>;
+  safetyBackupId?: string | null;
 }
 
 // ==========================================
@@ -476,6 +487,8 @@ export interface DatabaseBackup {
 export type CustomerClientType = 'shop' | 'company' | 'institution';
 
 export interface CustomerRecord {
+  /** Revision counter kept by the server; sent back with a change so that a stale one is refused. */
+  rev?: number;
   id: string;
   companyName: string;      // اسم المحل أو الشركة
   contactPerson: string;    // اسم المسؤول أو جهة الاتصال
@@ -551,6 +564,8 @@ export interface ReceiptPaymentDetails {
 }
 
 export interface CommercialDocument {
+  /** Revision counter kept by the server; sent back with a change so that a stale one is refused. */
+  rev?: number;
   id: string;
   type: CommercialDocType;
   number: string; // e.g. BL-2026-0001, PRO-2026-0001, FAC-2026-0001, REC-2026-0001
@@ -614,6 +629,8 @@ export interface CommercialDocument {
 }
 
 export interface DocumentCompanySettings {
+  /** Revision counter kept by the server; sent back with a change so that a stale one is refused. */
+  rev?: number;
   companyName: string;
   logoDataUrl?: string;
   address: string;

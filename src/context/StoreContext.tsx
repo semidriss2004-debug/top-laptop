@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { serverErrorText } from '../utils/serverErrors';
 import { 
   Product, 
   Order, 
@@ -12,7 +13,10 @@ import {
   ActivityAction, 
   InventoryMovement, 
   StockMovementType, 
-  DatabaseBackup,
+  ServerBackup,
+  BackupEncryption,
+  RestoreMode,
+  RestoreResult,
   CommercialDocType,
   CommercialDocument,
   DocumentCompanySettings,
@@ -29,14 +33,13 @@ import {
   fetchAllCloudAndLocalState,
   persistStoreKey,
   persistStoreKeyWithAck,
-  persistStoreBatch,
+  cacheStoreKey,
   placeOrderOnServer,
   callStoreAction,
   newStockOpId,
   newOrderIdempotencyKey,
   mergeOrdersById,
   hasReceivedCloudCatalogue,
-  idbGet,
   idbSet,
   safeLocalStorageSet,
   getCloudAuthKey,
@@ -68,14 +71,9 @@ import {
 import {
   buildConvertedDraft,
   createDefaultDocumentSettings,
-  generateNextDocumentNumber,
-  getCounterKey,
   getPermissionForDocType,
-  migrateEmployeesDocPermissions,
   normalizeDocumentSettings,
-  recalculateDocumentTotals,
   reconcileFacturesWithReceipts,
-  validateCommercialDocumentInput,
 } from '../utils/commercialDocuments';
 
 function normalizeStoreSettings(raw?: Partial<StoreSettings> | null): {
@@ -150,7 +148,6 @@ interface StoreContextType {
   employees: Employee[];
   inventoryMovements: InventoryMovement[];
   activityLogs: ActivityLogEntry[];
-  backups: DatabaseBackup[];
   settings: StoreSettings;
   currentEmployee: Employee | null;
   isAdminAuthenticated: boolean;
@@ -162,9 +159,10 @@ interface StoreContextType {
   logoutEmployee: () => void;
   
   // Products & Profit CRUD
-  addProduct: (product: Omit<Product, 'id' | 'createdAt' | 'profitDZD' | 'profitMarginPercent'>) => void;
-  updateProduct: (id: string, updated: Partial<Product>) => void;
-  deleteProduct: (id: string) => void;
+  addProduct: (product: Omit<Product, 'id' | 'createdAt' | 'profitDZD' | 'profitMarginPercent'>) => Promise<ActionResult>;
+  /** `original` is the record as it was when its form was opened: a change made since then is refused. */
+  updateProduct: (original: Product, updated: Partial<Product>) => Promise<ActionResult>;
+  deleteProduct: (id: string) => Promise<ActionResult>;
   
   // Inventory & Stock Movements
   recordStockMovement: (
@@ -196,11 +194,11 @@ interface StoreContextType {
   purgeDeletedOrder: (orderId: string) => Promise<{ ok: boolean; error?: string; entries?: RecycleBinEntry[] }>;
   
   // Delivery Companies & 69 Wilayas
-  addDeliveryCompany: (company: Omit<DeliveryCompany, 'id'>) => void;
-  updateDeliveryCompany: (id: string, updated: Partial<DeliveryCompany>) => void;
-  deleteDeliveryCompany: (id: string) => void;
-  updateWilayaDeliveryPrice: (companyId: string, wilayaCode: number, homePrice: number, deskPrice: number, isSupported: boolean) => void;
-  toggleWilayaActive: (wilayaCode: number) => void;
+  addDeliveryCompany: (company: Omit<DeliveryCompany, 'id'>) => Promise<ActionResult>;
+  updateDeliveryCompany: (id: string, updated: Partial<DeliveryCompany>, expectedRev: number | undefined) => Promise<ActionResult>;
+  deleteDeliveryCompany: (id: string) => Promise<ActionResult>;
+  updateWilayaDeliveryPrice: (companyId: string, wilayaCode: number, homePrice: number, deskPrice: number, isSupported: boolean) => Promise<ActionResult>;
+  toggleWilayaActive: (wilayaCode: number) => Promise<ActionResult>;
   
   // Employee Management
   addEmployee: (employee: Omit<Employee, 'id' | 'createdAt'>) => Promise<{ ok: boolean; error?: string }>;
@@ -209,11 +207,14 @@ interface StoreContextType {
   
   // Activity Logging & Backups
   logActivity: (action: ActivityAction, details: string, targetRecord?: string) => void;
-  createDatabaseBackup: () => DatabaseBackup;
-  restoreDatabaseBackup: (backupJson: string) => boolean;
+  listBackups: () => Promise<ActionResult & { backups?: ServerBackup[]; encryption?: BackupEncryption }>;
+  createBackup: () => Promise<ActionResult & { backup?: ServerBackup }>;
+  verifyBackup: (id: string) => Promise<ActionResult & { verified?: boolean }>;
+  downloadBackup: (id: string) => Promise<ActionResult & { file?: unknown }>;
+  restoreBackup: (request: { id?: string; file?: unknown; mode: RestoreMode; dryRun: boolean }) => Promise<ActionResult & { result?: RestoreResult }>;
   
   // General Settings
-  updateSettings: (newSettings: Partial<StoreSettings>) => Promise<{ savedLocal: boolean; syncedCloud: boolean }>;
+  updateSettings: (newSettings: Partial<StoreSettings>) => Promise<{ savedLocal: boolean; syncedCloud: boolean; error?: string }>;
   resetToDemoCatalog: () => void;
   refreshFromCloud: () => Promise<void>;
 
@@ -223,32 +224,34 @@ interface StoreContextType {
   createCommercialDocument: (
     draft: Omit<CommercialDocument, 'id' | 'number' | 'sequenceNumber' | 'year' | 'createdAt'>,
     issueImmediately?: boolean
-  ) => { ok: true; document: CommercialDocument } | { ok: false; errors: string[] };
+  ) => Promise<DocumentResult>;
   updateDraftDocument: (
     docId: string,
-    patch: Partial<CommercialDocument>
-  ) => { ok: true; document: CommercialDocument } | { ok: false; errors: string[] };
+    patch: Partial<CommercialDocument>,
+    expectedRev: number | undefined
+  ) => Promise<DocumentResult>;
   issueCommercialDocument: (
-    docId: string
-  ) => { ok: true; document: CommercialDocument } | { ok: false; errors: string[] };
+    docId: string,
+    expectedRev?: number
+  ) => Promise<DocumentResult>;
   updateBLStatus: (
     docId: string,
     status: 'prepared' | 'delivered' | 'returned'
-  ) => { ok: true; document: CommercialDocument } | { ok: false; errors: string[] };
+  ) => Promise<DocumentResult>;
   cancelCommercialDocument: (
     docId: string,
     reason?: string
-  ) => { ok: true; document: CommercialDocument } | { ok: false; errors: string[] };
+  ) => Promise<DocumentResult>;
   duplicateCommercialDocument: (
     docId: string
-  ) => { ok: true; document: CommercialDocument } | { ok: false; errors: string[] };
+  ) => Promise<DocumentResult>;
   convertCommercialDocument: (
     sourceId: string,
     targetType: CommercialDocType,
     issueImmediately?: boolean
-  ) => { ok: true; document: CommercialDocument } | { ok: false; errors: string[] };
-  updateDocumentSettings: (patch: Partial<DocumentCompanySettings>) => void;
-  resetDocumentCounter: (type: CommercialDocType, year: number, nextValue: number) => void;
+  ) => Promise<DocumentResult>;
+  updateDocumentSettings: (patch: Partial<DocumentCompanySettings>, expectedRev?: number) => Promise<ActionResult>;
+  resetDocumentCounter: (type: CommercialDocType, year: number, nextValue: number) => Promise<ActionResult>;
 
   // B2B Customers Database (Server JSON/API & Cloud Blobs)
   customers: CustomerRecord[];
@@ -259,10 +262,19 @@ interface StoreContextType {
   ) => Promise<{ ok: true; customer: CustomerRecord } | { ok: false; errors: string[] }>;
   updateCustomerRecord: (
     id: string,
-    input: Omit<CustomerRecord, 'id' | 'createdAt' | 'updatedAt'>
+    input: Omit<CustomerRecord, 'id' | 'createdAt' | 'updatedAt'>,
+    expectedRev: number | undefined
   ) => Promise<{ ok: true; customer: CustomerRecord } | { ok: false; errors: string[] }>;
   deleteCustomerRecord: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
 }
+
+/** What the server answered. `ok` is true only once it has confirmed the change. */
+export interface ActionResult {
+  ok: boolean;
+  error?: string;
+  code?: string;
+}
+export type DocumentResult = { ok: true; document: CommercialDocument } | { ok: false; errors: string[] };
 
 export type CatalogStatus = 'loading' | 'ready' | 'unavailable';
 
@@ -347,10 +359,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const clean = stripEmployeesListSecrets(parsed);
-          const { employees: migrated } = migrateEmployeesDocPermissions(clean);
-          safeLocalStorageSet('top_laptop_employees', migrated);
-          return migrated;
+          return stripEmployeesListSecrets(parsed);
         }
       }
     } catch (e) {
@@ -374,11 +383,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed) {
-          const clean = stripEmployeeSecrets(parsed);
-          const { employees: migrated } = migrateEmployeesDocPermissions([clean]);
-          const resolved = stripEmployeeSecrets(migrated[0] || clean);
-          safeLocalStorageSet('top_laptop_current_employee', resolved);
-          return resolved;
+          return stripEmployeeSecrets(parsed);
         }
       }
     } catch (e) {
@@ -425,17 +430,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) return parsed;
       }
-    } catch (e) {
-      console.error(e);
-    }
-    return [];
-  });
-
-  // 8. Backups
-  const [backups, setBackups] = useState<DatabaseBackup[]>(() => {
-    try {
-      const saved = localStorage.getItem('top_laptop_backups');
-      if (saved) return JSON.parse(saved);
     } catch (e) {
       console.error(e);
     }
@@ -578,10 +572,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setDeliveryCompanies(remote.deliveryCompanies);
     }
     if (Array.isArray(remote.employees) && remote.employees.length > 0) {
-      const { employees: migrated } = migrateEmployeesDocPermissions(
-        stripEmployeesListSecrets(remote.employees)
-      );
-      setEmployees(migrated);
+      setEmployees(stripEmployeesListSecrets(remote.employees));
     }
     if (Array.isArray(remote.orders)) {
       // The server's list is authoritative (orders are only created server-side).
@@ -595,10 +586,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setActivityLogs(remote.activityLogs);
     }
     if (remote.documentSettings && typeof remote.documentSettings === 'object') {
-      setDocumentSettings(normalizeDocumentSettings(remote.documentSettings, remote.settings || settings));
+      const nextDocSettings = normalizeDocumentSettings(remote.documentSettings, remote.settings || settings);
+      // Same content keeps the same object, so the live refresh never resets a form being filled in.
+      setDocumentSettings((prev) => (JSON.stringify(prev) === JSON.stringify(nextDocSettings) ? prev : nextDocSettings));
     }
     if (Array.isArray(remote.commercialDocuments)) {
-      setCommercialDocuments((prev) => reconcileFacturesWithReceipts(mergeOrdersById(prev, remote.commercialDocuments)));
+      setCommercialDocuments(reconcileFacturesWithReceipts(remote.commercialDocuments));
     }
   }, []);
 
@@ -636,35 +629,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     window.addEventListener('focus', handleVisibilityOrFocus);
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
-
-    idbGet<DatabaseBackup[]>('backups').then((savedBackups) => {
-      if (isMounted && Array.isArray(savedBackups)) {
-        let scrubbed = false;
-        const cleanBackups = savedBackups.map((b) => {
-          try {
-            const snap = JSON.parse(b.dataJson);
-            if (
-              Array.isArray(snap.employees) &&
-              snap.employees.some(
-                (e: Record<string, unknown>) =>
-                  e && typeof e === 'object' && ('passcode' in e || 'passcodeHash' in e)
-              )
-            ) {
-              scrubbed = true;
-              snap.employees = stripEmployeesListSecrets(snap.employees);
-              return { ...b, dataJson: JSON.stringify(snap) };
-            }
-          } catch {
-            // keep malformed backup untouched
-          }
-          return b;
-        });
-        setBackups(cleanBackups);
-        if (scrubbed) {
-          idbSet('backups', cleanBackups).catch(() => {});
-        }
-      }
-    });
 
     return () => {
       isMounted = false;
@@ -764,12 +728,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         : cloudCheck.employee
         ? [cloudCheck.employee]
         : [];
-    const { employees: migrated } = migrateEmployeesDocPermissions(
-      stripEmployeesListSecrets(rawList)
-    );
+    const staff: Employee[] = stripEmployeesListSecrets(rawList);
     const matched =
-      migrated.find((e) => e.id === cloudCheck.employee?.id) ||
-      (cloudCheck.employee ? stripEmployeeSecrets(cloudCheck.employee) : migrated[0]);
+      staff.find((e) => e.id === cloudCheck.employee?.id) ||
+      (cloudCheck.employee ? stripEmployeeSecrets(cloudCheck.employee) : staff[0]);
 
     if (!matched || matched.isActive === false) {
       clearCloudSession(false);
@@ -777,9 +739,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return null;
     }
 
-    setEmployees(migrated);
-    safeLocalStorageSet('top_laptop_employees', migrated);
-    idbSet('employees', migrated);
+    setEmployees(staff);
+    safeLocalStorageSet('top_laptop_employees', staff);
+    idbSet('employees', staff);
 
     const updated = stripEmployeeSecrets({
       ...matched,
@@ -801,7 +763,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCommercialDocuments([]);
     setInventoryMovements([]);
     setActivityLogs([]);
-    setBackups([]);
     setDocumentSettings(createDefaultDocumentSettings(INITIAL_SETTINGS));
   };
 
@@ -817,106 +778,73 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     refreshFromCloud().catch(() => {});
   };
 
-  // Product CRUD with automatic Profit Calculations & Immediate Cloud + IndexedDB Persistence
-  const addProduct = (productData: Omit<Product, 'id' | 'createdAt' | 'profitDZD' | 'profitMarginPercent'>) => {
-    const profitDZD = productData.priceDZD - productData.purchasePriceDZD;
-    const profitMarginPercent = productData.priceDZD > 0 
-      ? Number(((profitDZD / productData.priceDZD) * 100).toFixed(2)) 
-      : 0;
-
-    const newProduct: Product = {
-      ...productData,
-      id: 'tl-' + Date.now().toString(36) + Math.random().toString(36).substring(2, 5),
-      profitDZD,
-      profitMarginPercent,
-      createdAt: new Date().toISOString()
-    };
-
-    const initialMovement: InventoryMovement = {
-      id: 'mov-' + Date.now().toString(36) + Math.random().toString(36).substring(2, 4),
-      productId: newProduct.id,
-      productName: newProduct.name,
-      sku: newProduct.sku,
-      type: 'in_restock',
-      quantityChange: newProduct.stock,
-      previousStock: 0,
-      newStock: newProduct.stock,
-      reason: 'Création initiale du produit',
-      performedBy: currentEmployee?.name || 'Système',
-      createdAt: new Date().toISOString()
-    };
-
-    setProducts(prev => {
-      const next = [newProduct, ...prev];
-      persistStoreKey('products', next, true);
-      return next;
-    });
-
-    setInventoryMovements(prev => {
-      const next = [initialMovement, ...prev];
-      persistStoreKey('inventoryMovements', next, false);
-      return next;
-    });
-
-    logActivity('PRODUCT_CREATE', `Création du produit ${newProduct.name} (SKU: ${newProduct.sku})`, newProduct.id);
-  };
-
-  const updateProduct = (id: string, updated: Partial<Product>) => {
-    let updatedProductName = id;
-    const current = products.find(p => p.id === id);
-    // Stock is owned by the server: a stock change from the product form is sent as
-    // a separate, recorded stock adjustment; the generic save keeps the stored stock.
-    const stockDiff =
-      current && updated.stock !== undefined && updated.stock !== current.stock
-        ? Math.max(0, updated.stock) - current.stock
-        : 0;
-    const { stock: _ignoredStock, ...rest } = updated;
-
-    setProducts(prev => {
-      const next = prev.map(p => {
-        if (p.id === id) {
-          updatedProductName = updated.name || p.name;
-          const newPrice = updated.priceDZD !== undefined ? updated.priceDZD : p.priceDZD;
-          const newPurchase = updated.purchasePriceDZD !== undefined ? updated.purchasePriceDZD : p.purchasePriceDZD;
-          const profitDZD = newPrice - newPurchase;
-          const profitMarginPercent = newPrice > 0 ? Number(((profitDZD / newPrice) * 100).toFixed(2)) : 0;
-
-          return {
-            ...p,
-            ...rest,
-            profitDZD,
-            profitMarginPercent,
-            updatedAt: new Date().toISOString()
-          };
-        }
-        return p;
-      });
-
-      persistStoreKey('products', next, true);
-      return next;
-    });
-
-    if (stockDiff !== 0) {
-      recordStockMovement(
-        id,
-        stockDiff > 0 ? 'in_restock' : 'adjustment',
-        stockDiff,
-        'Ajustement manuel du stock depuis la fiche produit'
-      );
+  // Single-record changes. The server checks the permission and the revision, writes one
+  // record and answers with the stored lists; nothing is shown as saved before that.
+  const runAction = async (body: Record<string, unknown>): Promise<ActionResult & { data?: any; errors?: string[] }> => {
+    const { status, data } = await callStoreAction(body);
+    if (status !== 200 || !data?.ok) {
+      // Someone else changed it first, or it is gone: show the current state.
+      if (status === 409 || status === 404) refreshFromCloud().catch(() => {});
+      const fallback = status === 0 ? 'Serveur injoignable : rien n’a été enregistré.' : 'Action refusée';
+      const errors: string[] | undefined = Array.isArray(data?.errors) && data.errors.length > 0 ? data.errors : undefined;
+      return {
+        ok: false,
+        error: status === 0 ? fallback : serverErrorText(status, data?.code) || errors?.join(' ') || data?.error || fallback,
+        code: data?.code,
+        errors,
+        data,
+      };
     }
+    if (Array.isArray(data.products)) {
+      setProducts(data.products);
+      cacheStoreKey('products', data.products);
+    }
+    if (Array.isArray(data.deliveryCompanies)) {
+      setDeliveryCompanies(data.deliveryCompanies);
+      cacheStoreKey('deliveryCompanies', data.deliveryCompanies);
+    }
+    if (Array.isArray(data.wilayas)) {
+      setWilayas(withOfficialWilayas(data.wilayas));
+      cacheStoreKey('wilayas', data.wilayas);
+    }
+    if (Array.isArray(data.commercialDocuments)) {
+      setCommercialDocuments(data.commercialDocuments);
+      cacheStoreKey('commercialDocuments', data.commercialDocuments);
+    }
+    if (data.documentSettings && typeof data.documentSettings === 'object') {
+      setDocumentSettings(normalizeDocumentSettings(data.documentSettings, settingsRef.current));
+      cacheStoreKey('documentSettings', data.documentSettings);
+    }
+    return { ok: true, data };
+  };
+  const newRecordId = (prefix: string) => prefix + Date.now().toString(36) + Math.random().toString(36).substring(2, 6);
+  /** JSON drops undefined: null tells the server to clear the field. */
+  const withClears = <T extends object>(changes: T): Record<string, unknown> =>
+    Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v === undefined ? null : v]));
 
-    logActivity('PRODUCT_UPDATE', `Mise à jour du produit ${updatedProductName}`, id);
+  const addProduct = (productData: Omit<Product, 'id' | 'createdAt' | 'profitDZD' | 'profitMarginPercent'>) =>
+    runAction({ action: 'productCreate', product: { ...productData, id: newRecordId('tl-') } });
+
+  const updateProduct = async (original: Product, updated: Partial<Product>): Promise<ActionResult> => {
+    const id = original.id;
+    // Stock is owned by the server: a stock change from the product form is sent as
+    // a separate, recorded stock adjustment.
+    const stockDiff =
+      updated.stock !== undefined && updated.stock !== original.stock ? Math.max(0, updated.stock) - original.stock : 0;
+    const { stock: _ignoredStock, rev: _rev, ...changes } = updated;
+    const saved = await runAction({ action: 'productUpdate', id, expectedRev: original.rev ?? 0, changes: withClears(changes) });
+    if (!saved.ok || stockDiff === 0) return saved;
+    const moved = await recordStockMovement(
+      id,
+      stockDiff > 0 ? 'in_restock' : 'adjustment',
+      stockDiff,
+      'Ajustement manuel du stock depuis la fiche produit'
+    );
+    return moved.ok ? moved : { ok: false, error: `Fiche enregistrée, mais le stock n’a pas changé : ${moved.error}` };
   };
 
-  const deleteProduct = (id: string) => {
-    const prod = products.find(p => p.id === id);
-    setProducts(prev => {
-      const next = prev.filter(p => p.id !== id);
-      persistStoreKey('products', next, true);
-      return next;
-    });
-    logActivity('PRODUCT_DELETE', `Suppression du produit ${prod?.name || id}`, id);
-  };
+  const deleteProduct = (id: string) =>
+    runAction({ action: 'productDelete', id, expectedRev: products.find(p => p.id === id)?.rev ?? 0 });
 
   // Stock Movement Recorder
   // Applies the server's view of products after a server-side stock operation.
@@ -926,7 +854,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setProducts(prev =>
       prev.map(p => {
         const sp = byId.get(p.id);
-        return sp ? { ...p, stock: sp.stock, status: sp.status, updatedAt: sp.updatedAt } : p;
+        return sp ? { ...p, stock: sp.stock, status: sp.status, updatedAt: sp.updatedAt, rev: sp.rev } : p;
       })
     );
   };
@@ -1059,7 +987,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const byId = new Map((data.products as Product[]).map(p => [p.id, p]));
       setProducts(prev => prev.map(p => {
         const sp = byId.get(p.id);
-        return sp ? { ...p, discontinued: sp.discontinued, discontinuedAt: sp.discontinuedAt, discontinuedBy: sp.discontinuedBy } : p;
+        return sp ? { ...p, discontinued: sp.discontinued, discontinuedAt: sp.discontinuedAt, discontinuedBy: sp.discontinuedBy, rev: sp.rev } : p;
       }));
     }
     refreshFromCloud().catch(() => {});
@@ -1095,62 +1023,28 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   // Delivery Companies Management
-  const addDeliveryCompany = (companyData: Omit<DeliveryCompany, 'id'>) => {
-    const newComp: DeliveryCompany = {
-      ...companyData,
-      id: 'del-' + Date.now().toString(36)
-    };
-    setDeliveryCompanies(prev => {
-      const next = [...prev, newComp];
-      persistStoreKey('deliveryCompanies', next, true);
-      return next;
-    });
-    logActivity('DELIVERY_COMPANY_UPDATE', `Ajout de la société de livraison ${newComp.name}`, newComp.id);
-  };
+  const addDeliveryCompany = (companyData: Omit<DeliveryCompany, 'id'>) =>
+    runAction({ action: 'deliveryCompanyCreate', company: { ...companyData, id: newRecordId('del-') } });
 
-  const updateDeliveryCompany = (id: string, updated: Partial<DeliveryCompany>) => {
-    setDeliveryCompanies(prev => {
-      const next = prev.map(c => (c.id === id ? { ...c, ...updated } : c));
-      persistStoreKey('deliveryCompanies', next, true);
-      return next;
-    });
-    logActivity('DELIVERY_COMPANY_UPDATE', `Modification de la société de livraison ${id}`, id);
-  };
+  const updateDeliveryCompany = (id: string, updated: Partial<DeliveryCompany>, expectedRev: number | undefined) =>
+    runAction({ action: 'deliveryCompanyUpdate', id, expectedRev: expectedRev ?? 0, changes: withClears(updated) });
 
-  const deleteDeliveryCompany = (id: string) => {
-    setDeliveryCompanies(prev => {
-      const next = prev.filter(c => c.id !== id);
-      persistStoreKey('deliveryCompanies', next, true);
-      return next;
-    });
-    logActivity('DELIVERY_COMPANY_UPDATE', `Suppression de la société de livraison ${id}`, id);
-  };
+  const deleteDeliveryCompany = (id: string) =>
+    runAction({ action: 'deliveryCompanyDelete', id, expectedRev: deliveryCompanies.find(c => c.id === id)?.rev ?? 0 });
 
-  const updateWilayaDeliveryPrice = (companyId: string, wilayaCode: number, homePrice: number, deskPrice: number, isSupported: boolean) => {
-    setDeliveryCompanies(prev => {
-      const next = prev.map(c => {
-        if (c.id === companyId) {
-          return {
-            ...c,
-            wilayaPricing: {
-              ...c.wilayaPricing,
-              [wilayaCode]: { homePriceDZD: homePrice, stopDeskPriceDZD: deskPrice, isSupported }
-            }
-          };
-        }
-        return c;
-      });
-      persistStoreKey('deliveryCompanies', next, true);
-      return next;
+  // One price at a time, and only if it is still the one shown on screen.
+  const updateWilayaDeliveryPrice = (companyId: string, wilayaCode: number, homePrice: number, deskPrice: number, isSupported: boolean) =>
+    runAction({
+      action: 'deliveryPriceSet',
+      id: companyId,
+      wilayaCode,
+      price: { homePriceDZD: homePrice, stopDeskPriceDZD: deskPrice, isSupported },
+      expected: deliveryCompanies.find(c => c.id === companyId)?.wilayaPricing?.[wilayaCode] ?? null,
     });
-  };
 
   const toggleWilayaActive = (wilayaCode: number) => {
-    setWilayas(prev => {
-      const next = prev.map(w => (w.code === wilayaCode ? { ...w, isActive: !w.isActive } : w));
-      persistStoreKey('wilayas', next, true);
-      return next;
-    });
+    const w = wilayas.find(x => x.code === wilayaCode);
+    return runAction({ action: 'wilayaSetActive', code: wilayaCode, isActive: !w?.isActive, expectedRev: w?.rev ?? 0 });
   };
 
   // Employee Management (passcode is transmitted write-only to server for PBKDF2 hashing; never stored client-side)
@@ -1209,104 +1103,32 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return { ok: true };
   };
 
-  // Backup & Recovery System (never exports employee passcodes or hashes)
-  const createDatabaseBackup = (): DatabaseBackup => {
-    const sanitizedEmployees = stripEmployeesListSecrets(employees);
-    const snapshot = {
-      timestamp: new Date().toISOString(),
-      products,
-      orders,
-      wilayas,
-      deliveryCompanies,
-      employees: sanitizedEmployees,
-      inventoryMovements,
-      settings,
-      commercialDocuments,
-      documentSettings,
-      customers
-    };
-
-    const dataJson = JSON.stringify(snapshot);
-    const hash = 'BKP-' + Math.abs(dataJson.split('').reduce((a, b) => ((a << 5) - a) + b.charCodeAt(0), 0)).toString(16);
-
-    const newBackup: DatabaseBackup = {
-      id: 'bkp-' + Date.now().toString(36),
-      timestamp: new Date().toISOString(),
-      version: '2.2.0',
-      dataHash: hash,
-      summary: {
-        productsCount: products.length,
-        ordersCount: orders.length,
-        employeesCount: employees.length,
-        deliveryCompaniesCount: deliveryCompanies.length,
-        documentsCount: commercialDocuments.length,
-        customersCount: customers.length
-      },
-      dataJson
-    };
-
-    setBackups(prev => {
-      const next = [newBackup, ...prev.slice(0, 9)];
-      idbSet('backups', next);
-      return next;
-    });
-    logActivity('BACKUP_CREATE', `Sauvegarde de base de données générée (${hash})`, newBackup.id);
-    return newBackup;
+  // Backups live on the server (daily and on demand); the browser only asks for them.
+  const listBackups = async () => {
+    const r = await runAction({ action: 'backupList' });
+    return { ok: r.ok, error: r.error, backups: r.data?.backups as ServerBackup[] | undefined, encryption: r.data?.encryption as BackupEncryption | undefined };
   };
-
-  const restoreDatabaseBackup = (backupJson: string): boolean => {
-    try {
-      const parsed = JSON.parse(backupJson);
-      if (parsed.products && parsed.orders && parsed.settings) {
-        setProducts(parsed.products);
-        setOrders(parsed.orders);
-        if (parsed.wilayas) setWilayas(withOfficialWilayas(parsed.wilayas));
-        if (parsed.deliveryCompanies) setDeliveryCompanies(parsed.deliveryCompanies);
-        const restoredEmployees = parsed.employees
-          ? migrateEmployeesDocPermissions(stripEmployeesListSecrets(parsed.employees)).employees
-          : undefined;
-        if (restoredEmployees) setEmployees(restoredEmployees);
-        if (parsed.inventoryMovements) setInventoryMovements(parsed.inventoryMovements);
-        if (parsed.settings) setSettings(parsed.settings);
-        if (Array.isArray(parsed.commercialDocuments)) {
-          setCommercialDocuments(reconcileFacturesWithReceipts(parsed.commercialDocuments));
-        }
-        if (parsed.documentSettings) {
-          setDocumentSettings(normalizeDocumentSettings(parsed.documentSettings, parsed.settings));
-        }
-        if (Array.isArray(parsed.customers)) {
-          setCustomers(parsed.customers);
-        }
-
-        persistStoreBatch({
-          products: parsed.products,
-          orders: parsed.orders,
-          wilayas: parsed.wilayas,
-          deliveryCompanies: parsed.deliveryCompanies,
-          employees: restoredEmployees,
-          inventoryMovements: parsed.inventoryMovements,
-          settings: parsed.settings,
-          commercialDocuments: Array.isArray(parsed.commercialDocuments)
-            ? reconcileFacturesWithReceipts(parsed.commercialDocuments)
-            : undefined,
-          documentSettings: parsed.documentSettings
-            ? normalizeDocumentSettings(parsed.documentSettings, parsed.settings)
-            : undefined,
-          customers: Array.isArray(parsed.customers) ? parsed.customers : undefined,
-        });
-
-        logActivity('BACKUP_RESTORE', 'Restauration complète de la base de données réussie');
-        return true;
-      }
-    } catch (e) {
-      console.error('Backup restore failed', e);
-    }
-    return false;
+  const createBackup = async () => {
+    const r = await runAction({ action: 'backupCreate' });
+    return { ok: r.ok, error: r.error, backup: r.data?.backup as ServerBackup | undefined };
+  };
+  const verifyBackup = async (id: string) => {
+    const r = await runAction({ action: 'backupVerify', id });
+    return { ok: r.ok, error: r.error, verified: r.data?.verified === true };
+  };
+  const downloadBackup = async (id: string) => {
+    const r = await runAction({ action: 'backupDownload', id });
+    return { ok: r.ok, error: r.error, file: r.data?.file as unknown };
+  };
+  const restoreBackup = async (request: { id?: string; file?: unknown; mode: RestoreMode; dryRun: boolean }) => {
+    const r = await runAction({ action: 'backupRestore', ...request, confirm: 'RESTORE' });
+    if (!request.dryRun) await refreshFromCloud().catch(() => {});
+    return { ok: r.ok, error: r.error, code: r.code, result: r.data?.report ? (r.data as RestoreResult) : undefined };
   };
 
   const updateSettings = async (
     newSettings: Partial<StoreSettings>
-  ): Promise<{ savedLocal: boolean; syncedCloud: boolean }> => {
+  ): Promise<{ savedLocal: boolean; syncedCloud: boolean; error?: string }> => {
     const prev = settingsRef.current;
     const merged = {
       ...prev,
@@ -1352,20 +1174,27 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     // 2. Persist into localStorage, IndexedDB, and Netlify Cloud Blobs with dirty-key protection
     const status = await persistStoreKeyWithAck('settings', next);
 
-    // 3. Keep Documents company header synced with Store Settings (name, phone, email, address, RC, NIF)
-    setDocumentSettings((prevDocSettings) => {
-      const syncedDocSettings: DocumentCompanySettings = {
-        ...prevDocSettings,
-        companyName: next.storeName || prevDocSettings.companyName,
-        address: next.storeAddress || prevDocSettings.address,
-        phone: next.contactPhone || next.whatsappNumber || prevDocSettings.phone,
-        email: next.contactEmail || prevDocSettings.email,
-        rc: next.tradeRegisterRC ?? prevDocSettings.rc,
-        nif: next.taxNumberNIF ?? prevDocSettings.nif,
+    if (status.error) {
+      // Refused by the server: show the stored settings again.
+      refreshFromCloud().catch(() => {});
+      return status;
+    }
+
+    // 3. Keep the documents' company header in step with the store settings.
+    if (hasPermission('manage_document_settings')) {
+      const header: Partial<DocumentCompanySettings> = {
+        companyName: next.storeName || documentSettings.companyName,
+        address: next.storeAddress || documentSettings.address,
+        phone: next.contactPhone || next.whatsappNumber || documentSettings.phone,
+        email: next.contactEmail || documentSettings.email,
+        rc: next.tradeRegisterRC ?? documentSettings.rc,
+        nif: next.taxNumberNIF ?? documentSettings.nif,
       };
-      persistStoreKey('documentSettings', syncedDocSettings, true);
-      return syncedDocSettings;
-    });
+      const changed = Object.fromEntries(
+        Object.entries(header).filter(([k, v]) => v !== documentSettings[k as keyof DocumentCompanySettings])
+      );
+      if (Object.keys(changed).length > 0) await runAction({ action: 'documentSettingsSave', changes: changed });
+    }
 
     logActivity('THEME_CHANGE', 'Mise à jour des paramètres de contact et boutique');
     return status;
@@ -1379,303 +1208,40 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // ==========================================
   // COMMERCIAL DOCUMENTS OPERATIONS (WITH RBAC & VALIDATION)
   // ==========================================
-  const syncLinkedOrdersPaymentFromDocs = (docs: CommercialDocument[]) => {
-    const paidOrderIds = new Set(
-      docs
-        .filter((d) => d.type === 'facture' && d.status === 'paid' && d.orderId)
-        .map((d) => d.orderId!)
-    );
-    if (paidOrderIds.size > 0) {
-      setOrders((prevOrders) => {
-        let modified = false;
-        const nextOrders = prevOrders.map((ord) => {
-          if (paidOrderIds.has(ord.id) && ord.paymentStatus !== 'paid') {
-            modified = true;
-            return { ...ord, paymentStatus: 'paid' as const, updatedAt: new Date().toISOString() };
-          }
-          return ord;
-        });
-        if (modified) {
-          persistStoreKey('orders', nextOrders, true);
-          return nextOrders;
-        }
-        return prevOrders;
-      });
-    }
+  // The server numbers, totals and checks every document, and marks a linked order as
+  // paid when its facture is. The browser only sends what was typed.
+  const runDocumentAction = async (body: Record<string, unknown>): Promise<DocumentResult> => {
+    const r = await runAction(body);
+    if (!r.ok) return { ok: false, errors: r.errors || [r.error || 'Action refusée'] };
+    refreshFromCloud().catch(() => {});
+    return { ok: true, document: r.data.document as CommercialDocument };
   };
 
-  const createCommercialDocument = (
+  const createCommercialDocument = async (
     draft: Omit<CommercialDocument, 'id' | 'number' | 'sequenceNumber' | 'year' | 'createdAt'>,
     issueImmediately = false
-  ): { ok: true; document: CommercialDocument } | { ok: false; errors: string[] } => {
-    const requiredPerm = getPermissionForDocType(draft.type);
-    if (!hasPermission(requiredPerm)) {
-      return {
-        ok: false,
-        errors: ['Permission refusée : votre rôle ne permet pas de créer ce type de document.'],
-      };
+  ): Promise<DocumentResult> => {
+    if (!hasPermission(getPermissionForDocType(draft.type))) {
+      return { ok: false, errors: ['Permission refusée : votre rôle ne permet pas de créer ce type de document.'] };
     }
-
-    const docDate = draft.date || new Date().toISOString().slice(0, 10);
-    const year = Number(docDate.slice(0, 4)) || new Date().getFullYear();
-
-    const { number, sequenceNumber, nextCounterValue } = generateNextDocumentNumber(
-      draft.type,
-      year,
-      documentSettings,
-      commercialDocuments
-    );
-
-    const totals = recalculateDocumentTotals({
-      lines: draft.lines || [],
-      tvaRate: draft.tvaRate,
-      deliveryFeeDZD: draft.deliveryFeeDZD,
-      applyTimbre: Boolean(draft.applyTimbre),
-      settings: documentSettings,
-      type: draft.type,
-      paymentAmountDZD: draft.paymentAmountDZD,
-    });
-
-    const initialStatus = issueImmediately
-      ? draft.type === 'bl'
-        ? 'prepared'
-        : draft.type === 'receipt'
-        ? 'paid'
-        : 'issued'
-      : 'draft';
-
-    const newDoc: CommercialDocument = {
-      ...draft,
-      id: 'doc-' + Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 6),
-      number,
-      year,
-      sequenceNumber,
-      date: docDate,
-      status: initialStatus,
-      lines: totals.lines,
-      subtotalDZD: totals.subtotalDZD,
-      discountTotalDZD: totals.discountTotalDZD,
-      netHtDZD: totals.netHtDZD,
-      tvaRate: totals.tvaRate,
-      tvaAmountDZD: totals.tvaAmountDZD,
-      timbreAmountDZD: totals.timbreAmountDZD,
-      deliveryFeeDZD: totals.deliveryFeeDZD,
-      totalDZD: totals.totalDZD,
-      amountPaidDZD: draft.type === 'facture' ? 0 : draft.amountPaidDZD,
-      remainingAmountDZD: draft.type === 'facture' ? totals.totalDZD : draft.remainingAmountDZD,
-      paymentAmountDZD: draft.type === 'receipt' ? totals.totalDZD : draft.paymentAmountDZD,
-      createdBy: currentEmployee?.name || draft.createdBy || 'Administrateur',
-      createdByEmployeeId: currentEmployee?.id || draft.createdByEmployeeId,
-      createdAt: new Date().toISOString(),
-      issuedAt: issueImmediately ? new Date().toISOString() : undefined,
-    };
-
-    const validationErrors = validateCommercialDocumentInput(newDoc, commercialDocuments);
-    if (validationErrors.length > 0) {
-      return { ok: false, errors: validationErrors };
-    }
-
-    const reconciled = reconcileFacturesWithReceipts([newDoc, ...commercialDocuments]);
-    const finalCreated = reconciled.find((d) => d.id === newDoc.id) || newDoc;
-
-    const counterKey = getCounterKey(draft.type, year);
-    const nextDocSettings: DocumentCompanySettings = {
-      ...documentSettings,
-      counters: {
-        ...documentSettings.counters,
-        [counterKey]: nextCounterValue,
-      },
-    };
-
-    setCommercialDocuments(reconciled);
-    setDocumentSettings(nextDocSettings);
-    persistStoreBatch({
-      commercialDocuments: reconciled,
-      documentSettings: nextDocSettings,
-    });
-    syncLinkedOrdersPaymentFromDocs(reconciled);
-
-    logActivity(
-      issueImmediately ? 'DOCUMENT_ISSUE' : 'DOCUMENT_CREATE',
-      `${issueImmediately ? 'Émission' : 'Création brouillon'} ${newDoc.number} (${newDoc.customer.name})`,
-      newDoc.id
-    );
-
-    return { ok: true, document: finalCreated };
+    return runDocumentAction({ action: 'documentCreate', document: { ...draft, id: newRecordId('doc-') }, issue: issueImmediately });
   };
 
-  const updateDraftDocument = (
-    docId: string,
-    patch: Partial<CommercialDocument>
-  ): { ok: true; document: CommercialDocument } | { ok: false; errors: string[] } => {
-    const existing = commercialDocuments.find((d) => d.id === docId);
-    if (!existing) {
-      return { ok: false, errors: ['Document introuvable.'] };
-    }
-    if (!hasPermission(getPermissionForDocType(existing.type))) {
-      return { ok: false, errors: ['Permission refusée pour modifier ce document.'] };
-    }
-    if (existing.status !== 'draft') {
-      return {
-        ok: false,
-        errors: [
-          `Le document ${existing.number} est déjà émis et verrouillé. Annulez-le et réémettez un nouveau document.`,
-        ],
-      };
-    }
+  const revOfDocument = (docId: string) => commercialDocuments.find((d) => d.id === docId)?.rev ?? 0;
 
-    const mergedLines = patch.lines ?? existing.lines;
-    const totals = recalculateDocumentTotals({
-      lines: mergedLines,
-      tvaRate: patch.tvaRate ?? existing.tvaRate,
-      deliveryFeeDZD: patch.deliveryFeeDZD ?? existing.deliveryFeeDZD,
-      applyTimbre: patch.applyTimbre ?? Boolean(existing.applyTimbre),
-      settings: documentSettings,
-      type: existing.type,
-      paymentAmountDZD: patch.paymentAmountDZD ?? existing.paymentAmountDZD,
-    });
+  const updateDraftDocument = (docId: string, patch: Partial<CommercialDocument>, expectedRev: number | undefined) =>
+    runDocumentAction({ action: 'documentUpdate', id: docId, expectedRev: expectedRev ?? 0, changes: withClears(patch) });
 
-    const updatedDoc: CommercialDocument = {
-      ...existing,
-      ...patch,
-      id: existing.id,
-      type: existing.type,
-      number: existing.number,
-      year: existing.year,
-      sequenceNumber: existing.sequenceNumber,
-      status: 'draft',
-      lines: totals.lines,
-      subtotalDZD: totals.subtotalDZD,
-      discountTotalDZD: totals.discountTotalDZD,
-      netHtDZD: totals.netHtDZD,
-      tvaRate: totals.tvaRate,
-      tvaAmountDZD: totals.tvaAmountDZD,
-      timbreAmountDZD: totals.timbreAmountDZD,
-      deliveryFeeDZD: totals.deliveryFeeDZD,
-      totalDZD: totals.totalDZD,
-      remainingAmountDZD: existing.type === 'facture' ? totals.totalDZD : existing.remainingAmountDZD,
-      paymentAmountDZD: existing.type === 'receipt' ? totals.totalDZD : existing.paymentAmountDZD,
-      updatedAt: new Date().toISOString(),
-    };
+  const issueCommercialDocument = (docId: string, expectedRev?: number) =>
+    runDocumentAction({ action: 'documentIssue', id: docId, expectedRev: expectedRev ?? revOfDocument(docId) });
 
-    const errors = validateCommercialDocumentInput(updatedDoc, commercialDocuments, { isEdit: true });
-    if (errors.length > 0) {
-      return { ok: false, errors };
-    }
+  const updateBLStatus = (docId: string, status: 'prepared' | 'delivered' | 'returned') =>
+    runDocumentAction({ action: 'documentStatus', id: docId, expectedRev: revOfDocument(docId), status });
 
-    const nextDocs = commercialDocuments.map((d) => (d.id === docId ? updatedDoc : d));
-    setCommercialDocuments(nextDocs);
-    persistStoreKey('commercialDocuments', nextDocs, true);
-    logActivity('DOCUMENT_UPDATE', `Mise à jour brouillon ${updatedDoc.number}`, docId);
+  const cancelCommercialDocument = (docId: string, reason?: string) =>
+    runDocumentAction({ action: 'documentCancel', id: docId, expectedRev: revOfDocument(docId), reason });
 
-    return { ok: true, document: updatedDoc };
-  };
-
-  const issueCommercialDocument = (
-    docId: string
-  ): { ok: true; document: CommercialDocument } | { ok: false; errors: string[] } => {
-    const existing = commercialDocuments.find((d) => d.id === docId);
-    if (!existing) {
-      return { ok: false, errors: ['Document introuvable.'] };
-    }
-    if (!hasPermission(getPermissionForDocType(existing.type))) {
-      return { ok: false, errors: ['Permission refusée pour émettre ce document.'] };
-    }
-    if (existing.status !== 'draft') {
-      return { ok: false, errors: [`Le document ${existing.number} est déjà émis.`] };
-    }
-
-    const nextStatus =
-      existing.type === 'bl' ? 'prepared' : existing.type === 'receipt' ? 'paid' : 'issued';
-
-    const issuedDoc: CommercialDocument = {
-      ...existing,
-      status: nextStatus,
-      issuedAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    const errors = validateCommercialDocumentInput(issuedDoc, commercialDocuments);
-    if (errors.length > 0) {
-      return { ok: false, errors };
-    }
-
-    const rawNext = commercialDocuments.map((d) => (d.id === docId ? issuedDoc : d));
-    const reconciled = reconcileFacturesWithReceipts(rawNext);
-    const finalDoc = reconciled.find((d) => d.id === docId) || issuedDoc;
-
-    setCommercialDocuments(reconciled);
-    persistStoreKey('commercialDocuments', reconciled, true);
-    syncLinkedOrdersPaymentFromDocs(reconciled);
-
-    logActivity('DOCUMENT_ISSUE', `Émission officielle du document ${issuedDoc.number}`, docId);
-    return { ok: true, document: finalDoc };
-  };
-
-  const updateBLStatus = (
-    docId: string,
-    status: 'prepared' | 'delivered' | 'returned'
-  ): { ok: true; document: CommercialDocument } | { ok: false; errors: string[] } => {
-    const existing = commercialDocuments.find((d) => d.id === docId);
-    if (!existing || existing.type !== 'bl') {
-      return { ok: false, errors: ['Bon de livraison introuvable.'] };
-    }
-    if (!hasPermission('issue_bl')) {
-      return { ok: false, errors: ['Permission refusée : rôle Expéditions requis.'] };
-    }
-    if (existing.status === 'draft' || existing.status === 'cancelled') {
-      return { ok: false, errors: ['Émettez d’abord le BL avant de changer son statut de livraison.'] };
-    }
-
-    const updated: CommercialDocument = {
-      ...existing,
-      status,
-      updatedAt: new Date().toISOString(),
-    };
-    const nextDocs = commercialDocuments.map((d) => (d.id === docId ? updated : d));
-    setCommercialDocuments(nextDocs);
-    persistStoreKey('commercialDocuments', nextDocs, true);
-    logActivity('DOCUMENT_UPDATE', `Statut BL ${updated.number} -> ${status}`, docId);
-    return { ok: true, document: updated };
-  };
-
-  const cancelCommercialDocument = (
-    docId: string,
-    reason?: string
-  ): { ok: true; document: CommercialDocument } | { ok: false; errors: string[] } => {
-    const existing = commercialDocuments.find((d) => d.id === docId);
-    if (!existing) {
-      return { ok: false, errors: ['Document introuvable.'] };
-    }
-    if (
-      !hasPermission(getPermissionForDocType(existing.type)) &&
-      !hasPermission('cancel_documents')
-    ) {
-      return { ok: false, errors: ['Permission refusée pour annuler ce document.'] };
-    }
-    if (existing.status === 'cancelled') {
-      return { ok: false, errors: ['Ce document est déjà annulé.'] };
-    }
-
-    const cancelled: CommercialDocument = {
-      ...existing,
-      status: 'cancelled',
-      cancelledAt: new Date().toISOString(),
-      cancelReason: reason?.trim() || 'Annulé par opérateur',
-      updatedAt: new Date().toISOString(),
-    };
-
-    const rawNext = commercialDocuments.map((d) => (d.id === docId ? cancelled : d));
-    const reconciled = reconcileFacturesWithReceipts(rawNext);
-    setCommercialDocuments(reconciled);
-    persistStoreKey('commercialDocuments', reconciled, true);
-    logActivity('DOCUMENT_CANCEL', `Annulation du document ${cancelled.number}${reason ? ` (${reason})` : ''}`, docId);
-    return { ok: true, document: cancelled };
-  };
-
-  const duplicateCommercialDocument = (
-    docId: string
-  ): { ok: true; document: CommercialDocument } | { ok: false; errors: string[] } => {
+  const duplicateCommercialDocument = async (docId: string): Promise<DocumentResult> => {
     const source = commercialDocuments.find((d) => d.id === docId);
     if (!source) {
       return { ok: false, errors: ['Document source introuvable.'] };
@@ -1692,11 +1258,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
   };
 
-  const convertCommercialDocument = (
+  const convertCommercialDocument = async (
     sourceId: string,
     targetType: CommercialDocType,
     issueImmediately = false
-  ): { ok: true; document: CommercialDocument } | { ok: false; errors: string[] } => {
+  ): Promise<DocumentResult> => {
     const source = commercialDocuments.find((d) => d.id === sourceId);
     if (!source) {
       return { ok: false, errors: ['Document source introuvable.'] };
@@ -1709,7 +1275,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     const draft = buildConvertedDraft(source, targetType, documentSettings, currentEmployee);
-    const result = createCommercialDocument(draft, issueImmediately);
+    const result = await createCommercialDocument(draft, issueImmediately);
     if (result.ok) {
       logActivity(
         'DOCUMENT_CONVERT',
@@ -1720,47 +1286,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return result;
   };
 
-  const updateDocumentSettings = (patch: Partial<DocumentCompanySettings>) => {
-    if (!hasPermission('manage_document_settings')) return;
-    setDocumentSettings((prev) => {
-      const next: DocumentCompanySettings = {
-        ...prev,
-        ...patch,
-        prefixes: {
-          ...prev.prefixes,
-          ...(patch.prefixes || {}),
-        },
-        counters: {
-          ...prev.counters,
-          ...(patch.counters || {}),
-        },
-      };
-      persistStoreKey('documentSettings', next, true);
-      return next;
+  const updateDocumentSettings = (patch: Partial<DocumentCompanySettings>, expectedRev?: number) =>
+    runAction({
+      action: 'documentSettingsSave',
+      changes: patch,
+      ...(expectedRev !== undefined ? { expectedRev } : {}),
     });
-    logActivity('DOCUMENT_SETTINGS_UPDATE', 'Mise à jour des paramètres Documents & Fiscalité');
-  };
 
-  const resetDocumentCounter = (type: CommercialDocType, year: number, nextValue: number) => {
-    if (!hasPermission('manage_document_settings')) return;
-    const key = getCounterKey(type, year);
-    const safeVal = Math.max(0, Math.floor(Number(nextValue) || 0));
-    setDocumentSettings((prev) => {
-      const next: DocumentCompanySettings = {
-        ...prev,
-        counters: {
-          ...prev.counters,
-          [key]: safeVal,
-        },
-      };
-      persistStoreKey('documentSettings', next, true);
-      return next;
-    });
-    logActivity(
-      'DOCUMENT_SETTINGS_UPDATE',
-      `Compteur de numérotation ${type.toUpperCase()} (${year}) réinitialisé à ${safeVal}`
-    );
-  };
+  const resetDocumentCounter = (type: CommercialDocType, year: number, nextValue: number) =>
+    runAction({ action: 'documentCounterSet', type, year, value: Math.max(0, Math.floor(Number(nextValue) || 0)) });
 
   // ==========================================
   // B2B CUSTOMERS DATABASE CRUD (API + DB PERSISTENT)
@@ -1775,22 +1309,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (!res.ok) return res;
     setCustomers(res.customers);
     setCustomersDbSource(res.source);
-    logActivity('CUSTOMER_CREATE', `Ajout client B2B ${res.customer.companyName}`, res.customer.id);
     return { ok: true, customer: res.customer };
   };
 
   const updateCustomerRecord = async (
     id: string,
-    input: Omit<CustomerRecord, 'id' | 'createdAt' | 'updatedAt'>
+    input: Omit<CustomerRecord, 'id' | 'createdAt' | 'updatedAt'>,
+    expectedRev: number | undefined
   ): Promise<{ ok: true; customer: CustomerRecord } | { ok: false; errors: string[] }> => {
     if (!hasPermission('manage_customers')) {
       return { ok: false, errors: ['Permission refusée : accès à la base clients requis.'] };
     }
-    const res = await updateCustomerInDatabase(id, input);
-    if (!res.ok) return res;
+    const res = await updateCustomerInDatabase(id, input, expectedRev ?? 0);
+    if (!res.ok) {
+      refreshCustomersFromDb().catch(() => {});
+      return res;
+    }
     setCustomers(res.customers);
     setCustomersDbSource(res.source);
-    logActivity('CUSTOMER_UPDATE', `Mise à jour client B2B ${res.customer.companyName}`, res.customer.id);
     return { ok: true, customer: res.customer };
   };
 
@@ -1800,12 +1336,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (!hasPermission('manage_customers')) {
       return { ok: false, error: 'Permission refusée : accès à la base clients requis.' };
     }
-    const existing = customers.find((c) => c.id === id);
-    const res = await deleteCustomerFromDatabase(id);
-    if (!res.ok) return res;
+    const res = await deleteCustomerFromDatabase(id, customers.find((c) => c.id === id)?.rev ?? 0);
+    if (!res.ok) {
+      refreshCustomersFromDb().catch(() => {});
+      return res;
+    }
     setCustomers(res.customers);
     setCustomersDbSource(res.source);
-    logActivity('CUSTOMER_DELETE', `Suppression client B2B ${existing?.companyName || id}`, id);
     return { ok: true };
   };
 
@@ -1819,7 +1356,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         employees,
         inventoryMovements,
         activityLogs,
-        backups,
         settings,
         currentEmployee,
         isAdminAuthenticated: Boolean(currentEmployee && currentEmployee.isActive && getCloudAuthKey()),
@@ -1853,8 +1389,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updateEmployee,
         deleteEmployee,
         logActivity,
-        createDatabaseBackup,
-        restoreDatabaseBackup,
+        listBackups,
+        createBackup,
+        verifyBackup,
+        downloadBackup,
+        restoreBackup,
         updateSettings,
         resetToDemoCatalog,
         refreshFromCloud,

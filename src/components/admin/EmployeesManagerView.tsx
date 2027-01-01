@@ -364,14 +364,14 @@ export const EmployeesManagerView: React.FC = () => {
                 <input
                   type="password"
                   required={!editingEmployee}
-                  minLength={6}
+                  minLength={editingEmployee ? undefined : 8}
                   autoComplete="new-password"
                   value={passcode}
                   onChange={(e) => setPasscode(e.target.value)}
                   placeholder={
                     editingEmployee
                       ? 'Laisser vide pour conserver le code actuel'
-                      : 'Minimum 6 caractères'
+                      : 'Minimum 8 caractères'
                   }
                   className="w-full bg-[#050A14] text-white rounded-xl px-3.5 py-2.5 border border-blue-900/60 font-mono"
                 />

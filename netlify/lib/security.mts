@@ -7,6 +7,8 @@ import {
 } from "node:crypto";
 import { getStore } from "@netlify/blobs";
 import type { Context } from "@netlify/functions";
+import { casUpdate, type CasCapableStore } from "./cas.mts";
+import { revOf, sameContent, staleRecord, type Refusal } from "./records.mts";
 import {
   isVercelPreviewOrigin,
   STORE_ENV_HEADER,
@@ -71,6 +73,7 @@ export interface SanitizedEmployeeRecord {
   customPermissions: string[];
   createdAt: string;
   lastLoginAt?: string;
+  rev?: number;
 }
 
 export interface AuthenticatedPrincipal {
@@ -236,6 +239,23 @@ export function verifyPasscodeHash(plainPasscode: string, encodedHash: string): 
     "sha256"
   );
   return actualBuf.length === expectedBuf.length && timingSafeEqual(actualBuf, expectedBuf);
+}
+
+export const MIN_PASSCODE_LENGTH = 8;
+
+/**
+ * Rules for a NEW code. Codes already in use keep working until they are changed.
+ * The code alone identifies the employee, so two accounts can never share one.
+ */
+export function newPasscodeProblem(code: string, others: ServerEmployeeRecord[]): string | null {
+  if (code.length < MIN_PASSCODE_LENGTH) return `Employee passcode must be at least ${MIN_PASSCODE_LENGTH} characters`;
+  if (code.length > 128) return "Employee passcode is too long";
+  const steps = Array.from(code).slice(1).map((c, i) => c.charCodeAt(0) - code.charCodeAt(i));
+  if (new Set(code).size < 4 || steps.every((d) => d === 1) || steps.every((d) => d === -1)) {
+    return "This passcode is too easy to guess";
+  }
+  if (others.some((e) => verifyEmployeePasscode(code, { ...e, isActive: true }))) return "Choose a different passcode";
+  return null;
 }
 
 /**
@@ -466,27 +486,17 @@ function getDefaultDocPermissionsForRole(role: string): string[] {
   }
 }
 
-export function computeEffectivePermissions(emp: ServerEmployeeRecord): string[] {
-  const rawPerms = Array.isArray(emp.customPermissions)
-    ? emp.customPermissions.filter((p): p is string => typeof p === "string")
-    : [];
-  const roleDefaults = getDefaultDocPermissionsForRole(emp.role);
-  const hasAnyDocPerm = rawPerms.some((p) =>
-    (DOC_PERMISSIONS_ALL as readonly string[]).includes(p)
-  );
-  const needsCustomerPerm =
-    roleDefaults.includes("manage_customers") && !rawPerms.includes("manage_customers");
+function samePermissions(a: string[], b: string[]): boolean {
+  return JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+}
 
-  if (hasAnyDocPerm && !needsCustomerPerm) {
-    return rawPerms;
-  }
-  const merged = new Set(rawPerms);
-  if (!hasAnyDocPerm) {
-    for (const p of roleDefaults) merged.add(p);
-  } else if (needsCustomerPerm) {
-    merged.add("manage_customers");
-  }
-  return Array.from(merged);
+/**
+ * The permissions stored on the account are the permissions it has: an empty list
+ * means none. Role defaults apply only to an old record that has no list at all.
+ */
+export function computeEffectivePermissions(emp: ServerEmployeeRecord): string[] {
+  if (!Array.isArray(emp.customPermissions)) return getDefaultDocPermissionsForRole(emp.role);
+  return Array.from(new Set(emp.customPermissions.filter((p): p is string => typeof p === "string")));
 }
 
 /**
@@ -507,6 +517,7 @@ export function sanitizeEmployeeForClient(emp: ServerEmployeeRecord): SanitizedE
   if (typeof emp.lastLoginAt === "string" && emp.lastLoginAt) {
     sanitized.lastLoginAt = emp.lastLoginAt;
   }
+  if (revOf(emp) > 0) sanitized.rev = revOf(emp);
   return sanitized;
 }
 
@@ -629,7 +640,7 @@ export function reconcileEmployeesWrite(
   incomingRaw: unknown,
   existingEmployees: ServerEmployeeRecord[],
   principal: AuthenticatedPrincipal
-): { ok: true; employees: ServerEmployeeRecord[] } | { ok: false; status: number; error: string } {
+): { ok: true; employees: ServerEmployeeRecord[] } | Refusal {
   if (!principal.isSuperAdmin && !principal.permissions.has("manage_employees")) {
     return { ok: false, status: 403, error: "Forbidden: manage_employees permission required" };
   }
@@ -765,9 +776,8 @@ export function reconcileEmployeesWrite(
 
     let credentialPatch: { passcodeHash?: string; passcode?: string };
     if (suppliedPasscode.length > 0) {
-      if (suppliedPasscode.length < 6) {
-        return { ok: false, status: 400, error: "Employee passcode must be at least 6 characters" };
-      }
+      const problem = newPasscodeProblem(suppliedPasscode, existingEmployees.filter((e) => e.id !== id));
+      if (problem) return { ok: false, status: 400, error: problem };
       credentialPatch = { passcodeHash: hashPasscode(suppliedPasscode) };
     } else if (prev) {
       // Preserve existing credential in Netlify Blobs without mutating legacy records
@@ -809,7 +819,19 @@ export function reconcileEmployeesWrite(
     if (lastLogin) {
       built.lastLoginAt = lastLogin;
     }
-    nextEmployees.push(built);
+    if (prev) {
+      // The list shows effective permissions; sending them back is not a change.
+      if (!Array.isArray(prev.customPermissions) && samePermissions(customPermissions, computeEffectivePermissions(prev))) {
+        delete built.customPermissions;
+      }
+      if (sameContent(prev, built)) {
+        nextEmployees.push(prev);
+        continue;
+      }
+      // An old copy of the list must not bring back a removed permission or account state.
+      if (revOf(prev) !== revOf(item)) return staleRecord(id);
+    }
+    nextEmployees.push({ ...built, rev: revOf(prev) + 1 });
   }
 
   const hasActiveSuperAdmin = nextEmployees.some(
@@ -833,9 +855,22 @@ export function reconcileEmployeesWrite(
 // ============================================================================
 
 interface RateLimitState {
+  /** Failures of the last 15 minutes; a successful login clears them. */
   failures: number[];
+  /** Failures of the last 24 hours; nothing clears them, so a valid code cannot reset the count. */
+  day: number[];
   lockedUntil?: number;
+  /** Last successful login from this address. */
+  lastSuccess?: number;
 }
+
+/** Failed attempts one address may make in 24 hours, whatever it does in between. */
+export const RATE_LIMIT_MAX_PER_DAY = 40;
+/** Failed attempts from all addresses together in 15 minutes before unknown addresses must wait. */
+export const RATE_LIMIT_GLOBAL_MAX = 200;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const KNOWN_ADDRESS_MS = 30 * DAY_MS;
+const GLOBAL_KEY = "rl_global";
 
 const memoryRateLimitFallback = new Map<string, RateLimitState>();
 
@@ -866,70 +901,74 @@ function resolveRateLimitStore(injected?: BlobStoreLike | null): BlobStoreLike |
   }
 }
 
-async function readRateLimitEntry(
-  rlKey: string,
-  rlStore: BlobStoreLike | null
-): Promise<RateLimitState> {
+function parseRateLimitState(raw: unknown): RateLimitState {
+  const rec = (raw && typeof raw === "object" ? raw : {}) as Partial<RateLimitState>;
+  const times = (v: unknown) => (Array.isArray(v) ? v.filter((t): t is number => typeof t === "number") : []);
+  return {
+    failures: times(rec.failures),
+    day: times(rec.day),
+    ...(typeof rec.lockedUntil === "number" ? { lockedUntil: rec.lockedUntil } : {}),
+    ...(typeof rec.lastSuccess === "number" ? { lastSuccess: rec.lastSuccess } : {}),
+  };
+}
+
+async function readRateLimitEntry(rlKey: string, rlStore: BlobStoreLike | null): Promise<RateLimitState> {
   if (rlStore) {
     try {
       const raw = await rlStore.get(rlKey, { type: "json", consistency: "strong" });
-      if (raw && typeof raw === "object") {
-        const rec = raw as RateLimitState;
-        return {
-          failures: Array.isArray(rec.failures)
-            ? rec.failures.filter((t): t is number => typeof t === "number")
-            : [],
-          lockedUntil: typeof rec.lockedUntil === "number" ? rec.lockedUntil : undefined,
-        };
-      }
+      if (raw && typeof raw === "object") return parseRateLimitState(raw);
     } catch {
-      // Fall back to in-memory mirror if Blobs runtime is not attached
+      // Fall back to the in-memory mirror if Blobs is not available
     }
   }
-  return memoryRateLimitFallback.get(rlKey) || { failures: [] };
+  return parseRateLimitState(memoryRateLimitFallback.get(rlKey));
 }
 
-async function writeRateLimitEntry(
+/** Conditional write, so attempts sent at the same moment are all counted. */
+async function updateRateLimitEntry(
   rlKey: string,
-  state: RateLimitState,
-  rlStore: BlobStoreLike | null
-): Promise<void> {
-  memoryRateLimitFallback.set(rlKey, state);
+  rlStore: BlobStoreLike | null,
+  change: (state: RateLimitState) => RateLimitState
+): Promise<RateLimitState> {
   if (rlStore) {
     try {
-      await rlStore.setJSON(rlKey, state);
+      const next = await casUpdate<RateLimitState>(rlStore as unknown as CasCapableStore, rlKey, (current) => {
+        const value = change(parseRateLimitState(current));
+        return { write: true, value, result: value };
+      });
+      memoryRateLimitFallback.set(rlKey, next);
+      return next;
     } catch {
-      // In-memory fallback still active
+      // In-memory counting still applies
     }
   }
+  const next = change(parseRateLimitState(memoryRateLimitFallback.get(rlKey)));
+  memoryRateLimitFallback.set(rlKey, next);
+  return next;
 }
+
+const seconds = (ms: number) => Math.max(1, Math.ceil(ms / 1000));
 
 export async function checkAuthRateLimit(
   ip: string,
   options?: { now?: number; rateLimitStore?: BlobStoreLike | null }
 ): Promise<{ allowed: true } | { allowed: false; retryAfterSeconds: number }> {
   const now = options?.now ?? Date.now();
-  const rlKey = buildRateLimitKey(ip);
   const rlStore = resolveRateLimitStore(options?.rateLimitStore);
-  const state = await readRateLimitEntry(rlKey, rlStore);
+  const state = await readRateLimitEntry(buildRateLimitKey(ip), rlStore);
 
   if (state.lockedUntil && state.lockedUntil > now) {
-    return {
-      allowed: false,
-      retryAfterSeconds: Math.max(1, Math.ceil((state.lockedUntil - now) / 1000)),
-    };
+    return { allowed: false, retryAfterSeconds: seconds(state.lockedUntil - now) };
   }
-
-  const recent = state.failures.filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
-  if (recent.length >= RATE_LIMIT_MAX_ATTEMPTS) {
-    const lockedUntil = now + RATE_LIMIT_LOCKOUT_MS;
-    await writeRateLimitEntry(rlKey, { failures: recent, lockedUntil }, rlStore);
-    return {
-      allowed: false,
-      retryAfterSeconds: Math.ceil(RATE_LIMIT_LOCKOUT_MS / 1000),
-    };
+  // Guessing spread over many addresses: everyone waits, except addresses that
+  // staff have already signed in from.
+  const known = state.lastSuccess !== undefined && now - state.lastSuccess < KNOWN_ADDRESS_MS;
+  if (!known) {
+    const all = (await readRateLimitEntry(GLOBAL_KEY, rlStore)).failures.filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
+    if (all.length >= RATE_LIMIT_GLOBAL_MAX) {
+      return { allowed: false, retryAfterSeconds: seconds(Math.min(...all) + RATE_LIMIT_WINDOW_MS - now) };
+    }
   }
-
   return { allowed: true };
 }
 
@@ -938,48 +977,44 @@ export async function recordAuthFailure(
   options?: { now?: number; rateLimitStore?: BlobStoreLike | null }
 ): Promise<{ locked: boolean; retryAfterSeconds?: number; remainingAttempts: number }> {
   const now = options?.now ?? Date.now();
-  const rlKey = buildRateLimitKey(ip);
   const rlStore = resolveRateLimitStore(options?.rateLimitStore);
-  const prev = await readRateLimitEntry(rlKey, rlStore);
-
-  const recent = prev.failures.filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
-  recent.push(now);
-
-  if (recent.length >= RATE_LIMIT_MAX_ATTEMPTS) {
-    const lockedUntil = now + RATE_LIMIT_LOCKOUT_MS;
-    await writeRateLimitEntry(rlKey, { failures: recent, lockedUntil }, rlStore);
-    return {
-      locked: true,
-      retryAfterSeconds: Math.ceil(RATE_LIMIT_LOCKOUT_MS / 1000),
-      remainingAttempts: 0,
-    };
+  const [state] = await Promise.all([
+    updateRateLimitEntry(buildRateLimitKey(ip), rlStore, (prev) => {
+      const failures = [...prev.failures.filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS), now];
+      const day = [...prev.day.filter((ts) => now - ts < DAY_MS), now];
+      const until =
+        day.length >= RATE_LIMIT_MAX_PER_DAY
+          ? day[day.length - RATE_LIMIT_MAX_PER_DAY] + DAY_MS
+          : failures.length >= RATE_LIMIT_MAX_ATTEMPTS
+            ? now + RATE_LIMIT_LOCKOUT_MS
+            : 0;
+      return {
+        failures,
+        day,
+        ...(prev.lastSuccess !== undefined ? { lastSuccess: prev.lastSuccess } : {}),
+        ...(until > now ? { lockedUntil: until } : {}),
+      };
+    }),
+    updateRateLimitEntry(GLOBAL_KEY, rlStore, (prev) => ({
+      failures: [...prev.failures.filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS), now].slice(-RATE_LIMIT_GLOBAL_MAX),
+      day: [],
+    })),
+  ]);
+  if (state.lockedUntil && state.lockedUntil > now) {
+    return { locked: true, retryAfterSeconds: seconds(state.lockedUntil - now), remainingAttempts: 0 };
   }
-
-  await writeRateLimitEntry(rlKey, { failures: recent }, rlStore);
-  return {
-    locked: false,
-    remainingAttempts: Math.max(0, RATE_LIMIT_MAX_ATTEMPTS - recent.length),
-  };
+  return { locked: false, remainingAttempts: Math.max(0, RATE_LIMIT_MAX_ATTEMPTS - state.failures.length) };
 }
 
+/** After a successful login: clears the short window, keeps the daily count. */
 export async function clearAuthRateLimit(
   ip: string,
-  options?: { rateLimitStore?: BlobStoreLike | null }
+  options?: { now?: number; rateLimitStore?: BlobStoreLike | null }
 ): Promise<void> {
-  const rlKey = buildRateLimitKey(ip);
-  memoryRateLimitFallback.delete(rlKey);
-  const rlStore = resolveRateLimitStore(options?.rateLimitStore);
-  if (rlStore?.delete) {
-    try {
-      await rlStore.delete(rlKey);
-    } catch {
-      // ignore delete errors
-    }
-  } else if (rlStore) {
-    try {
-      await rlStore.setJSON(rlKey, { failures: [] });
-    } catch {
-      // ignore
-    }
-  }
+  const now = options?.now ?? Date.now();
+  await updateRateLimitEntry(buildRateLimitKey(ip), resolveRateLimitStore(options?.rateLimitStore), (prev) => ({
+    failures: [],
+    day: prev.day.filter((ts) => now - ts < DAY_MS),
+    lastSuccess: now,
+  }));
 }
