@@ -181,6 +181,10 @@ export interface Product {
   discontinued?: boolean;
   discontinuedAt?: string;
   discontinuedBy?: string;
+  /** Manually marked unavailable by staff, independent of stock and of discontinuing it. */
+  unavailable?: boolean;
+  availabilityChangedAt?: string;
+  availabilityChangedBy?: string;
   isDigital?: boolean;
   digitalDetails?: DigitalProductDetails;
   bagDetails?: BagDetails;

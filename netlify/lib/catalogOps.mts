@@ -31,7 +31,10 @@ type Result = { ok: true; data: Rec } | Refusal;
 const isObject = (v: unknown): v is Rec => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 
 /** Changed only by stock operations and by productSetDiscontinued. */
-export const SERVER_OWNED_PRODUCT_FIELDS = ["discontinued", "discontinuedAt", "discontinuedBy", "reactivatedAt"] as const;
+export const SERVER_OWNED_PRODUCT_FIELDS = [
+  "discontinued", "discontinuedAt", "discontinuedBy", "reactivatedAt",
+  "unavailable", "availabilityChangedAt", "availabilityChangedBy",
+] as const;
 
 const PRODUCT_TEXT = ["sku", "barcode", "name", "brand", "category", "subcategory", "condition", "status", "processor", "ram", "storage", "gpu", "screenSize"];
 const PRODUCT_NUMBERS = ["purchasePriceDZD", "priceDZD", "originalPriceDZD", "stock", "minStockAlert", "warrantyMonths"];

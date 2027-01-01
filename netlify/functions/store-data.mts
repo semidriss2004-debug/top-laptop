@@ -635,7 +635,7 @@ async function handleAuthenticatedAction(
 
   if (
     isAccountant(principal) &&
-    (body.action === "adjustStock" || body.action === "productSetDiscontinued")
+    (body.action === "adjustStock" || body.action === "productSetDiscontinued" || body.action === "productSetAvailability")
   ) {
     return json(403, { ok: false, error: "Forbidden: accountants cannot modify prices or inventory" });
   }
@@ -715,6 +715,53 @@ async function handleAuthenticatedAction(
       await appendActivityLog(cas, now, {
         action: discontinued ? "PRODUCT_DISCONTINUE" : "PRODUCT_REACTIVATE",
         details: `${discontinued ? "Arrêt de commercialisation" : "Réactivation"} du produit ${r.name}`,
+        targetRecord: productId,
+        principal,
+      });
+    }
+    return json(200, { ok: true, changed: r.changed, products: sanitizeProducts(r.products, { includeCosts, includeLicenseKeys }) });
+  }
+
+  // Manual availability: the only thing that makes a product "unavailable" to customers,
+  // separate from stock and from discontinuing it.
+  if (body.action === "productSetAvailability") {
+    if (!principal.isSuperAdmin && !principal.permissions.has("manage_products") && !principal.permissions.has("manage_inventory")) {
+      return json(403, { ok: false, error: "Forbidden: manage_products or manage_inventory permission required" });
+    }
+    const productId = typeof body.productId === "string" ? body.productId : "";
+    const unavailable = body.unavailable === true;
+    const iso = new Date(now).toISOString();
+    const r = await casUpdate<{ ok: true; products: Record<string, unknown>[]; name: string; changed: boolean } | { ok: false }>(
+      cas,
+      "products",
+      (current) => {
+        const envelope: Record<string, unknown> =
+          current && typeof current === "object" ? { ...(current as Record<string, unknown>) } : {};
+        const list = envelopeValue(current);
+        const products = Array.isArray(list) ? (list as Record<string, unknown>[]) : [];
+        const idx = products.findIndex((p) => p && p.id === productId);
+        if (idx < 0) return { write: false, result: { ok: false } };
+        const prev = products[idx];
+        const name = String(prev.name || productId);
+        if ((prev.unavailable === true) === unavailable) {
+          return { write: false, result: { ok: true, products, name, changed: false } };
+        }
+        const next = products.slice();
+        next[idx] = {
+          ...prev,
+          unavailable,
+          availabilityChangedAt: iso,
+          availabilityChangedBy: principal.sanitizedEmployee.name,
+          updatedAt: iso,
+        };
+        return { write: true, value: { ...envelope, updatedAt: now, value: next }, result: { ok: true, products: next, name, changed: true } };
+      }
+    );
+    if (!r.ok) return json(404, { ok: false, error: "Product not found" });
+    if (r.changed) {
+      await appendActivityLog(cas, now, {
+        action: "PRODUCT_UPDATE",
+        details: `Produit ${r.name} marqué ${unavailable ? "indisponible" : "disponible"}`,
         targetRecord: productId,
         principal,
       });

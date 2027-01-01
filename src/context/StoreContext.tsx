@@ -188,6 +188,7 @@ interface StoreContextType {
   /** Whether the live store data has arrived in this tab ('unavailable': the last try failed). */
   catalogStatus: CatalogStatus;
   setProductDiscontinued: (productId: string, discontinued: boolean) => Promise<{ ok: boolean; error?: string }>;
+  setProductAvailability: (productId: string, unavailable: boolean) => Promise<{ ok: boolean; error?: string }>;
   deleteOrder: (orderId: string) => Promise<{ ok: boolean; error?: string; entries?: RecycleBinEntry[] }>;
   fetchRecycleBin: () => Promise<{ ok: boolean; error?: string; entries?: RecycleBinEntry[] }>;
   restoreDeletedOrder: (orderId: string) => Promise<{ ok: boolean; error?: string; entries?: RecycleBinEntry[] }>;
@@ -994,6 +995,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return { ok: true };
   };
 
+  const setProductAvailability = async (productId: string, unavailable: boolean) => {
+    const { status, data } = await callStoreAction({ action: 'productSetAvailability', productId, unavailable });
+    if (status !== 200 || !data?.ok) return { ok: false, error: data?.error || 'Action refusée' };
+    if (Array.isArray(data.products)) {
+      const byId = new Map((data.products as Product[]).map(p => [p.id, p]));
+      setProducts(prev => prev.map(p => {
+        const sp = byId.get(p.id);
+        return sp
+          ? { ...p, unavailable: sp.unavailable, availabilityChangedAt: sp.availabilityChangedAt, availabilityChangedBy: sp.availabilityChangedBy, rev: sp.rev }
+          : p;
+      }));
+    }
+    refreshFromCloud().catch(() => {});
+    return { ok: true };
+  };
+
   // Recycle Bin (Super Admin only, enforced by the server)
   type RecycleBinResult = { ok: boolean; error?: string; entries?: RecycleBinEntry[] };
   const recycleBinCall = async (body: Record<string, unknown>): Promise<RecycleBinResult> => {
@@ -1377,6 +1394,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         activeCategories,
         saveCategories,
         setProductDiscontinued,
+        setProductAvailability,
         fetchRecycleBin,
         restoreDeletedOrder,
         purgeDeletedOrder,

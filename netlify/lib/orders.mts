@@ -119,9 +119,10 @@ export function computeDeliveryFee(
 }
 
 export function isProductOrderable(p: ProductRecord): boolean {
-  // Discontinued products cannot be ordered (Stage 7 adds the flag). Zero stock
-  // never blocks an order.
-  return p.discontinued !== true;
+  // Discontinued products cannot be ordered (Stage 7 adds the flag), and neither
+  // can one staff marked manually unavailable (Phase 2). Zero stock never blocks
+  // an order by itself.
+  return p.discontinued !== true && p.unavailable !== true;
 }
 
 /**
