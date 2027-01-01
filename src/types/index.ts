@@ -179,6 +179,12 @@ export interface Product {
   discontinued?: boolean;
   discontinuedAt?: string;
   discontinuedBy?: string;
+  // Set by hand in the admin panel; the only reason customers see "unavailable".
+  unavailable?: boolean;
+  availabilityChangedAt?: string;
+  availabilityChangedBy?: string;
+  // Sent to visitors instead of the stock count; never stored.
+  limitedStock?: boolean;
   isDigital?: boolean;
   digitalDetails?: DigitalProductDetails;
   bagDetails?: BagDetails;
@@ -231,7 +237,8 @@ export interface DeliveryCompany {
   trackingUrlTemplate?: string; // e.g. "https://yalidine.com/app/tracking/?tracking={TRACKING}"
   supportsHomeDelivery: boolean;
   supportsStopDesk: boolean;
-  wilayaPricing: Record<number, { homePriceDZD: number; stopDeskPriceDZD: number; isSupported: boolean }>;
+  // An empty price (null) is shown to customers as "to confirm".
+  wilayaPricing: Record<number, { homePriceDZD: number | null; stopDeskPriceDZD: number | null; isSupported: boolean }>;
 }
 
 // ==========================================
@@ -293,10 +300,13 @@ export interface Order {
   items: OrderItem[];
   subtotalDZD: number;
   deliveryFeeDZD: number;
+  deliveryFeePending?: boolean; // No price entered yet: total excludes delivery
+  // Set by the server on acceptance; `missing` = quantities accepted beyond the stock.
+  stockDeduction?: { status: string; missing?: Record<string, number> };
   discountDZD?: number;
   totalDZD: number;
   totalPurchaseCostDZD: number; // Sum of purchase prices (for net profit)
-  netProfitDZD: number;         // Total selling - Total purchase - discounts
+  netProfitDZD: number;         // Products only: total - delivery price - purchase cost (see orderProductProfit)
   
   paymentMethod: PaymentMethod;
   paymentStatus: 'pending' | 'paid' | 'refunded';

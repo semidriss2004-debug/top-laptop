@@ -60,6 +60,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
     logoutEmployee,
     deleteProduct,
     setProductDiscontinued,
+    setProductAvailability,
     commercialDocuments,
     customers,
     hasPermission,
@@ -709,6 +710,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore })
                           </span>
                           {p.discontinued && (
                             <span className="ms-1.5 px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] font-bold">Arrêté</span>
+                          )}
+                          {!p.discontinued && (currentEmployee?.role === 'SUPER_ADMIN' || hasPermission('manage_products') || hasPermission('manage_inventory')) && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const r = await setProductAvailability(p.id, !p.unavailable);
+                                if (!r.ok) window.alert(r.error || 'Erreur');
+                              }}
+                              title={
+                                p.unavailable
+                                  ? 'Les clients voient « Indisponible ». Cliquer pour remettre « Disponible ». — اضغط لجعله متوفرًا'
+                                  : 'Les clients voient « Disponible ». Cliquer pour marquer « Indisponible ». — اضغط لجعله غير متوفر'
+                              }
+                              className={`block mt-1.5 px-2 py-1 rounded text-[10px] font-bold font-sans cursor-pointer border ${
+                                p.unavailable
+                                  ? 'bg-rose-950 text-rose-200 border-rose-500/50'
+                                  : 'bg-emerald-950 text-emerald-200 border-emerald-500/50'
+                              }`}
+                            >
+                              {p.unavailable
+                                ? language === 'ar' ? 'غير متوفر' : 'Indisponible'
+                                : language === 'ar' ? 'متوفر' : 'Disponible'}
+                            </button>
                           )}
                         </td>
 

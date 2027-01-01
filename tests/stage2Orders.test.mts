@@ -100,7 +100,7 @@ test("S2-1. Server assigns TL-XXXXXX, prices, totals, costs and status; client v
 
   const stored = store.peekValue("orders")[0];
   assert.equal(stored.totalPurchaseCostDZD, 160000, "cost from trusted product data");
-  assert.equal(stored.netProfitDZD, 200600 - 160000);
+  assert.equal(stored.netProfitDZD, 200000 - 160000, "the delivery price is not profit");
   assert.equal(stored.items[0].purchasePriceDZD, 80000);
   assert.equal(stored.items[0].assignedLicenseKey, undefined);
 });

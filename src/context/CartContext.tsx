@@ -2,6 +2,30 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { isOrderable, maxCartQuantity } from '../utils/stockAvailability';
 import { Product, CartItem } from '../types';
 import { trackAddToCart } from '../utils/metaPixel';
+import type { DeliveryMethodId } from '../utils/deliveryPricing';
+
+/** Where and how to deliver: chosen once, used by both the cart and the checkout. */
+export interface DeliveryChoice {
+  wilayaCode: number;
+  companyId: string;
+  method: DeliveryMethodId;
+}
+
+const DELIVERY_KEY = 'top_laptop_delivery_choice';
+const DEFAULT_DELIVERY: DeliveryChoice = { wilayaCode: 16, companyId: '', method: 'home' };
+
+function loadDeliveryChoice(): DeliveryChoice {
+  try {
+    const saved = JSON.parse(localStorage.getItem(DELIVERY_KEY) || '{}');
+    return {
+      wilayaCode: Number.isInteger(saved.wilayaCode) ? saved.wilayaCode : DEFAULT_DELIVERY.wilayaCode,
+      companyId: typeof saved.companyId === 'string' ? saved.companyId : '',
+      method: saved.method === 'stopdesk' ? 'stopdesk' : 'home',
+    };
+  } catch {
+    return DEFAULT_DELIVERY;
+  }
+}
 
 interface CartContextType {
   items: CartItem[];
@@ -12,6 +36,8 @@ interface CartContextType {
   clearCart: () => void;
   totalItemsCount: number;
   subtotalDZD: number;
+  delivery: DeliveryChoice;
+  setDelivery: (change: Partial<DeliveryChoice>) => void;
   isCartOpen: boolean;
   setIsCartOpen: (open: boolean) => void;
 }
@@ -29,6 +55,16 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
 
   const [isCartOpen, setIsCartOpen] = useState(false);
+  const [delivery, setDeliveryState] = useState<DeliveryChoice>(loadDeliveryChoice);
+  const setDelivery = (change: Partial<DeliveryChoice>) => setDeliveryState(prev => ({ ...prev, ...change }));
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(DELIVERY_KEY, JSON.stringify(delivery));
+    } catch {
+      // Private browsing: the choice simply lasts for this visit.
+    }
+  }, [delivery]);
 
   useEffect(() => {
     try {
@@ -127,6 +163,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         clearCart,
         totalItemsCount,
         subtotalDZD,
+        delivery,
+        setDelivery,
         isCartOpen,
         setIsCartOpen,
       }}

@@ -11,7 +11,7 @@ interface FinancialReport {
   from: string; to: string; ordersCount: number;
   revenueDZD: number; pendingReviewRevenueDZD: number; purchaseCostsDZD: number; grossProfitDZD: number;
   advertisingDZD: number; advertisingByPlatformDZD: Record<string, number>;
-  salariesDZD: number; otherExpensesDZD: number; netProfitDZD: number;
+  salariesDZD: number; otherExpensesDZD: number; netProfitDZD: number; deliveryFeesDZD?: number;
 }
 
 const PLATFORMS = [
@@ -101,7 +101,7 @@ export const FinanceView: React.FC = () => {
 
   const reportRows: Array<[string, number, boolean?]> = report
     ? [
-        ["Chiffre d'affaires", report.revenueDZD],
+        ["Chiffre d'affaires (produits, hors livraison)", report.revenueDZD],
         ["Coûts d'achat", -report.purchaseCostsDZD],
         ['Bénéfice brut', report.grossProfitDZD, true],
         ['Publicité', -report.advertisingDZD],

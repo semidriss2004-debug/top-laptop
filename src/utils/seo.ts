@@ -265,21 +265,20 @@ function buildUniqueProductTitle(product: Product, language: Language, brandName
 /**
  * Every product that can be ordered is offered as available, whatever its stock
  * count, because zero stock never blocks an order (see isOrderable). Only a
- * discontinued product is reported as no longer sold.
+ * product the shop stopped or marked unavailable is reported otherwise.
  */
-export function toSchemaAvailability(product: Pick<Product, 'stock' | 'status' | 'discontinued'>): string {
-  if (!isOrderable(product)) return 'https://schema.org/Discontinued';
+export function toSchemaAvailability(product: Pick<Product, 'stock' | 'status' | 'discontinued' | 'unavailable'>): string {
+  if (product.discontinued) return 'https://schema.org/Discontinued';
+  if (!isOrderable(product)) return 'https://schema.org/OutOfStock';
   if (product.status === 'preorder') return 'https://schema.org/PreOrder';
   return 'https://schema.org/InStock';
 }
 
-export function toOpenGraphAvailability(product: Pick<Product, 'stock' | 'status' | 'discontinued'>): string {
+export function toOpenGraphAvailability(product: Pick<Product, 'stock' | 'status' | 'discontinued' | 'unavailable'>): string {
   if (!isOrderable(product)) return 'out of stock';
   if (product.status === 'preorder') return 'preorder';
   return 'in stock';
 }
-
-const DEFAULT_HOME_DELIVERY_FEE_DZD = 800;
 
 /**
  * Builds the defective/damaged-only 48-hour MerchantReturnPolicy matching store terms.
@@ -341,7 +340,7 @@ function collectActiveDeliveryPrices(
     for (const pricing of Object.values(company.wilayaPricing)) {
       if (!pricing?.isSupported) continue;
       const fee = method === 'home' ? pricing.homePriceDZD : pricing.stopDeskPriceDZD;
-      if (Number.isFinite(fee) && fee > 0) {
+      if (typeof fee === 'number' && Number.isFinite(fee) && fee > 0) {
         prices.push(fee);
       }
     }
@@ -395,8 +394,7 @@ export function buildShippingEntry(
  */
 function buildOfferShippingDetails(
   product: Product,
-  deliveryCompanies?: DeliveryCompany[],
-  settings?: Partial<StoreSettings> | null
+  deliveryCompanies?: DeliveryCompany[]
 ): Record<string, unknown>[] {
   if (product.isDigital) {
     return [
@@ -410,21 +408,12 @@ function buildOfferShippingDetails(
     ];
   }
 
-  const configuredFlatFee = Number(settings?.flatDeliveryFeeDZD);
-  const fallbackHomeFee =
-    Number.isFinite(configuredFlatFee) && configuredFlatFee > 0
-      ? configuredFlatFee
-      : DEFAULT_HOME_DELIVERY_FEE_DZD;
-
+  // Only prices the shop really entered are given to Google.
+  const details: Record<string, unknown>[] = [];
   const homePrices = collectActiveDeliveryPrices(deliveryCompanies, 'home');
-  const details: Record<string, unknown>[] = [
-    buildShippingEntry(
-      'Livraison à domicile',
-      buildMonetaryAmountRange(homePrices, fallbackHomeFee),
-      1,
-      3
-    ),
-  ];
+  if (homePrices.length > 0) {
+    details.push(buildShippingEntry('Livraison à domicile', buildMonetaryAmountRange(homePrices, homePrices[0]), 1, 3));
+  }
 
   const deskPrices = collectActiveDeliveryPrices(deliveryCompanies, 'stopdesk');
   if (deskPrices.length > 0) {
@@ -592,7 +581,7 @@ export function buildSeoHead(input: SeoInput): SeoHead {
             : 'https://schema.org/UsedCondition',
         seller: { '@id': storeId },
         hasMerchantReturnPolicy: buildMerchantReturnPolicy(),
-        shippingDetails: buildOfferShippingDetails(product, deliveryCompanies, settings),
+        shippingDetails: buildOfferShippingDetails(product, deliveryCompanies),
       },
     };
 

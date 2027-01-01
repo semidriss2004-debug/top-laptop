@@ -103,13 +103,17 @@ export function computeFinancialReport(args: {
   const { from, to } = args;
   let revenue = 0;
   let purchaseCost = 0;
+  let deliveryFees = 0;
   let pendingRevenue = 0;
   let ordersCount = 0;
   for (const o of args.orders) {
     const day = typeof o.createdAt === "string" ? o.createdAt.slice(0, 10) : "";
     if (!day || !inRange(day, from, to)) continue;
     if (o.status === "cancelled" || o.status === "returned") continue;
-    const total = Number(o.totalDZD) || 0;
+    // The delivery price goes to the delivery company: it is neither revenue nor profit.
+    const deliveryFee = Number(o.deliveryFeeDZD) || 0;
+    const total = (Number(o.totalDZD) || 0) - deliveryFee;
+    deliveryFees += deliveryFee;
     revenue += total;
     purchaseCost += Number(o.totalPurchaseCostDZD) || 0;
     if (o.status === "new") pendingRevenue += total;
@@ -134,6 +138,7 @@ export function computeFinancialReport(args: {
     ordersCount,
     revenueDZD: revenue,
     pendingReviewRevenueDZD: pendingRevenue,
+    deliveryFeesDZD: deliveryFees,
     purchaseCostsDZD: purchaseCost,
     grossProfitDZD: grossProfit,
     advertisingDZD: advertising,

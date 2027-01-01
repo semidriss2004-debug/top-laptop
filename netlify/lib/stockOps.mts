@@ -3,8 +3,10 @@
 // ----------------------------------------------------------------------------
 // - New orders start pending review (status "new", stockDeduction "pending").
 // - Stock is deducted only when an employee with manage_orders (or a Super
-//   Admin) accepts the order, never below zero, and only if every line can be
-//   supplied; otherwise nothing changes.
+//   Admin) accepts the order, never below zero. If a line exceeds the stock,
+//   nothing changes unless the employee confirms the shortage: then only what is
+//   there is taken, the missing quantity is recorded, and a cancellation puts back
+//   exactly what was taken.
 // - Every stock operation has an id recorded in a ledger stored next to the
 //   products ("stockOps" in the products envelope), so a retry, a crash between
 //   steps or a concurrent request can never apply the same operation twice.
@@ -23,6 +25,8 @@ export interface StockDeduction {
   by?: string;
   lockedAt?: number;
   legacy?: boolean;
+  /** Quantities accepted beyond the stock, still to be supplied. */
+  missing?: Record<string, number>;
 }
 
 export interface StockLine {
@@ -87,23 +91,32 @@ export async function applyStockOperation(
     opId: string;
     lines: StockLine[];
     requireSufficient: boolean;
+    /** Accept a shortage: take what is there and record what is missing. */
+    allowShortage?: boolean;
+    /** For a restore: the deduction it reverses, so only what was taken comes back. */
+    reverses?: string;
     movementType: string;
     reason: string;
     performedBy: string;
     orderId?: string;
     now: number;
   }
-): Promise<{ ok: true; applied: boolean; products: Rec[] } | { ok: false; shortages: Shortage[] }> {
+): Promise<
+  { ok: true; applied: boolean; products: Rec[]; missing: Record<string, number> } | { ok: false; shortages: Shortage[] }
+> {
   const iso = new Date(args.now).toISOString();
   const outcome = await casUpdate<
-    { ok: true; applied: boolean; products: Rec[]; moves: Rec[] } | { ok: false; shortages: Shortage[] }
+    | { ok: true; applied: boolean; products: Rec[]; moves: Rec[]; missing: Record<string, number> }
+    | { ok: false; shortages: Shortage[] }
   >(store, "products", (current) => {
     const envelope: Rec = current && typeof current === "object" ? { ...(current as Rec) } : {};
     const list = envelopeValue(current);
     const products = Array.isArray(list) ? (list as Rec[]) : [];
     const ledger = Array.isArray(envelope.stockOps) ? (envelope.stockOps as string[]) : [];
+    const shortfalls = { ...((envelope.stockShortfalls as Record<string, Record<string, number>>) || {}) };
     if (ledger.includes(args.opId)) {
-      return { write: false, result: { ok: true, applied: false, products, moves: [] } };
+      const missing = shortfalls[args.opId] || {};
+      return { write: false, result: { ok: true, applied: false, products, moves: [], missing } };
     }
 
     const byId = new Map(products.map((p) => [String(p.id), p]));
@@ -120,10 +133,14 @@ export async function applyStockOperation(
         });
       }
     }
-    if (shortages.length > 0) return { write: false, result: { ok: false, shortages } };
+    if (shortages.length > 0 && !args.allowShortage) return { write: false, result: { ok: false, shortages } };
+    const missing = Object.fromEntries(shortages.map((s) => [s.productId, s.requested - s.available]));
+    if (shortages.length > 0) shortfalls[args.opId] = missing;
+    const neverTaken = (args.reverses && shortfalls[args.reverses]) || {};
+    if (args.reverses) delete shortfalls[args.reverses];
 
     const moves: Rec[] = [];
-    const deltas = new Map(args.lines.map((l) => [l.productId, l.delta]));
+    const deltas = new Map(args.lines.map((l) => [l.productId, l.delta - (neverTaken[l.productId] || 0)]));
     const next = products.map((p) => {
       const delta = deltas.get(String(p.id));
       if (delta === undefined || delta === 0) return p;
@@ -154,8 +171,9 @@ export async function applyStockOperation(
         updatedAt: args.now,
         value,
         stockOps: [args.opId, ...ledger].slice(0, STOCK_OPS_LEDGER_LIMIT),
+        stockShortfalls: shortfalls,
       },
-      result: { ok: true, applied: true, products: value, moves },
+      result: { ok: true, applied: true, products: value, moves, missing },
     };
   });
 
@@ -170,7 +188,7 @@ export async function applyStockOperation(
       return { write: true, value: { updatedAt: args.now, value: [...fresh, ...existing].slice(0, 5000) }, result: null };
     });
   }
-  return { ok: true, applied: outcome.applied, products: outcome.products };
+  return { ok: true, applied: outcome.applied, products: outcome.products, missing: outcome.missing };
 }
 
 export interface TransitionActor {
@@ -225,7 +243,7 @@ function withStatus(order: Rec, status: string, actor: string, iso: string, note
  */
 export async function transitionOrderStatus(
   store: CasCapableStore,
-  args: { orderId: string; target: string; note?: string; actor: TransitionActor; now: number }
+  args: { orderId: string; target: string; note?: string; actor: TransitionActor; allowShortage?: boolean; now: number }
 ): Promise<TransitionResult> {
   const { orderId, target, actor, now } = args;
   const iso = new Date(now).toISOString();
@@ -302,6 +320,7 @@ export async function transitionOrderStatus(
       opId: `deduct:${orderId}:${cycle}`,
       lines: orderLines(current, -1),
       requireSufficient: true,
+      allowShortage: args.allowShortage === true,
       movementType: "out_sale",
       reason: `Acceptation de la commande ${orderId}`,
       performedBy: actor.name,
@@ -329,7 +348,16 @@ export async function transitionOrderStatus(
       orderId,
       (o) => ({
         order: withStatus(
-          { ...o, stockDeduction: { status: "deducted", cycle, by: actor.name, updatedAt: iso } },
+          {
+            ...o,
+            stockDeduction: {
+              status: "deducted",
+              cycle,
+              by: actor.name,
+              updatedAt: iso,
+              ...(Object.keys(op.missing).length > 0 ? { missing: op.missing } : {}),
+            },
+          },
           target,
           actor.name,
           iso,
@@ -393,6 +421,7 @@ async function finishRestore(
 
   const op = await applyStockOperation(store, {
     opId: `restore:${orderId}:${sd.cycle}`,
+    reverses: `deduct:${orderId}:${sd.cycle}`,
     lines: orderLines(current, 1),
     requireSufficient: false,
     movementType: "return_customer",

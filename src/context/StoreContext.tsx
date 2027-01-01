@@ -177,7 +177,7 @@ interface StoreContextType {
   
   // Orders & Shipping
   createOrder: (orderData: Omit<Order, 'id' | 'createdAt' | 'status' | 'statusHistory' | 'bonDeLivraisonRef' | 'totalPurchaseCostDZD' | 'netProfitDZD'>, idempotencyKey?: string, acceptNow?: boolean, honeypot?: string) => Promise<Order>;
-  updateOrderStatus: (orderId: string, status: OrderStatus, note?: string) => Promise<{ ok: boolean; error?: string; code?: string }>;
+  updateOrderStatus: (orderId: string, status: OrderStatus, note?: string, allowShortage?: boolean) => Promise<{ ok: boolean; error?: string; code?: string }>;
   /** Product categories (admin-managed). */
   categories: CategoryDef[];
   /** Categories shown in the storefront. */
@@ -189,6 +189,7 @@ interface StoreContextType {
   isCatalogueMissing: boolean;
   /** Whether the live store data has arrived in this tab ('unavailable': the last try failed). */
   catalogStatus: CatalogStatus;
+  setProductAvailability: (productId: string, unavailable: boolean) => Promise<{ ok: boolean; error?: string }>;
   setProductDiscontinued: (productId: string, discontinued: boolean) => Promise<{ ok: boolean; error?: string }>;
   deleteOrder: (orderId: string) => Promise<{ ok: boolean; error?: string; entries?: RecycleBinEntry[] }>;
   fetchRecycleBin: () => Promise<{ ok: boolean; error?: string; entries?: RecycleBinEntry[] }>;
@@ -199,7 +200,7 @@ interface StoreContextType {
   addDeliveryCompany: (company: Omit<DeliveryCompany, 'id'>) => void;
   updateDeliveryCompany: (id: string, updated: Partial<DeliveryCompany>) => void;
   deleteDeliveryCompany: (id: string) => void;
-  updateWilayaDeliveryPrice: (companyId: string, wilayaCode: number, homePrice: number, deskPrice: number, isSupported: boolean) => void;
+  updateWilayaDeliveryPrice: (companyId: string, wilayaCode: number, homePrice: number | null, deskPrice: number | null, isSupported: boolean) => void;
   toggleWilayaActive: (wilayaCode: number) => void;
   
   // Employee Management
@@ -1005,13 +1006,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   // Order Status Workflow: the server deducts stock on acceptance and restores it on
-  // cancellation/return, each exactly once, and refuses acceptance without stock.
+  // cancellation/return, each exactly once. Accepting beyond the stock needs `allowShortage`.
   const updateOrderStatus = async (
     orderId: string,
     status: OrderStatus,
-    note?: string
+    note?: string,
+    allowShortage = false
   ): Promise<{ ok: boolean; error?: string; code?: string }> => {
-    const { status: http, data } = await callStoreAction({ action: 'orderStatus', orderId, status, note });
+    const { status: http, data } = await callStoreAction({ action: 'orderStatus', orderId, status, note, allowShortage });
     if (http !== 200 || !data?.ok) {
       let error = data?.error || 'Status change failed';
       if (data?.code === 'INSUFFICIENT_STOCK' && Array.isArray(data.shortages)) {
@@ -1049,6 +1051,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     applyCategories(saved);
     safeLocalStorageSet('top_laptop_categories_v1', saved);
     logActivity('PRODUCT_UPDATE', 'Mise à jour de la liste des catégories', 'categories');
+    return { ok: true };
+  };
+
+  const setProductAvailability = async (productId: string, unavailable: boolean) => {
+    const { status, data } = await callStoreAction({ action: 'productSetAvailability', productId, unavailable });
+    if (status !== 200 || !data?.ok) return { ok: false, error: data?.error || 'Action refusée' };
+    setProducts(prev => prev.map(p => (p.id === productId ? { ...p, unavailable } : p)));
+    refreshFromCloud().catch(() => {});
     return { ok: true };
   };
 
@@ -1126,7 +1136,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     logActivity('DELIVERY_COMPANY_UPDATE', `Suppression de la société de livraison ${id}`, id);
   };
 
-  const updateWilayaDeliveryPrice = (companyId: string, wilayaCode: number, homePrice: number, deskPrice: number, isSupported: boolean) => {
+  const updateWilayaDeliveryPrice = (companyId: string, wilayaCode: number, homePrice: number | null, deskPrice: number | null, isSupported: boolean) => {
     setDeliveryCompanies(prev => {
       const next = prev.map(c => {
         if (c.id === companyId) {
@@ -1841,6 +1851,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         activeCategories,
         saveCategories,
         setProductDiscontinued,
+        setProductAvailability,
         fetchRecycleBin,
         restoreDeletedOrder,
         purgeDeletedOrder,

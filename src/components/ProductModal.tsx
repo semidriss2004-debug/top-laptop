@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { isOrderable, zeroStockLabel } from '../utils/stockAvailability';
+import { availabilityLabel, isOrderable, maxCartQuantity } from '../utils/stockAvailability';
 import { Product } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import { useCart } from '../context/CartContext';
@@ -226,7 +226,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({ product, onClose, on
                 <div className="mt-3 flex items-center gap-4 text-xs font-medium">
                   <span className="flex items-center gap-1.5 text-emerald-400">
                     <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                    <span>{product.stock > 0 ? `${t('inStock')} (${product.stock})` : zeroStockLabel(language)}</span>
+                    <span>{availabilityLabel(product, language)}</span>
                   </span>
 
                   {Boolean(product.warrantyMonths) && (
@@ -345,7 +345,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({ product, onClose, on
                     </button>
                     <span className="w-10 text-center font-bold text-white">{quantity}</span>
                     <button
-                      onClick={() => setQuantity(Math.min(product.stock || 99, quantity + 1))}
+                      onClick={() => setQuantity(Math.min(maxCartQuantity(product), quantity + 1))}
                       className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-white rounded-lg hover:bg-blue-900/40"
                     >
                       +

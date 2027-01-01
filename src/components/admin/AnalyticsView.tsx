@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { orderProductProfit } from '../../utils/orderProfit';
 import { useLanguage } from '../../context/LanguageContext';
 import { 
   TrendingUp, 
@@ -56,7 +57,7 @@ export const AnalyticsView: React.FC = () => {
   const nonCancelledOrders = filteredOrders.filter(o => o.status !== 'cancelled' && o.status !== 'returned');
   
   const totalRevenueDZD = nonCancelledOrders.reduce((sum, o) => sum + o.totalDZD, 0);
-  const totalProfitDZD = nonCancelledOrders.reduce((sum, o) => sum + (o.netProfitDZD || 0), 0);
+  const totalProfitDZD = nonCancelledOrders.reduce((sum, o) => sum + orderProductProfit(o), 0);
   const totalOrdersCount = filteredOrders.length;
   const completedOrdersCount = filteredOrders.filter(o => o.status === 'delivered').length;
   const pendingOrdersCount = filteredOrders.filter(o => o.status === 'new' || o.status === 'confirmed' || o.status === 'preparing' || o.status === 'shipped').length;
@@ -97,7 +98,7 @@ export const AnalyticsView: React.FC = () => {
   const handleExportCSV = () => {
     const headers = ['Order ID,BL Ref,Date,Client,Phone,Wilaya,Commune,Total DZD,Profit DZD,Statut\n'];
     const rows = filteredOrders.map(o => 
-      `"${o.id}","${o.bonDeLivraisonRef || ''}","${o.createdAt.slice(0, 10)}","${o.customerName}","${o.customerPhone}","${o.wilaya.nameFr}","${o.commune.nameFr}",${o.totalDZD},${canViewFinancials ? (o.netProfitDZD || 0) : 'N/A'},"${o.status}"`
+      `"${o.id}","${o.bonDeLivraisonRef || ''}","${o.createdAt.slice(0, 10)}","${o.customerName}","${o.customerPhone}","${o.wilaya.nameFr}","${o.commune.nameFr}",${o.totalDZD},${canViewFinancials ? orderProductProfit(o) : 'N/A'},"${o.status}"`
     );
     const csvContent = headers.concat(rows.join('\n')).join('');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });

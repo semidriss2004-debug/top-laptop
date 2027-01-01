@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { DeliveryCompany } from '../../types';
+import { enteredPrice } from '../../utils/deliveryPricing';
 import { 
   Truck, 
   Plus, 
@@ -11,6 +12,34 @@ import {
   MapPin, 
   Phone 
 } from 'lucide-react';
+
+/** One price box: empty means "not entered". Saved when leaving the box, not at each key. */
+const PriceField: React.FC<{ label: string; value: number | null | undefined; onSave: (price: number | null) => void }> = ({
+  label,
+  value,
+  onSave
+}) => {
+  const saved = enteredPrice(value);
+  const [text, setText] = useState(saved === null ? '' : String(saved));
+  useEffect(() => setText(saved === null ? '' : String(saved)), [saved]);
+  return (
+    <input
+      type="number"
+      min={0}
+      inputMode="numeric"
+      aria-label={label}
+      placeholder="—"
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => {
+        const next = enteredPrice(text.trim());
+        if (next !== saved) onSave(next);
+        else setText(saved === null ? '' : String(saved));
+      }}
+      className="w-24 bg-[#050A14] text-white px-2 py-1 rounded border border-blue-900/60 font-mono text-xs"
+    />
+  );
+};
 
 export const DeliveryCompaniesManager: React.FC = () => {
   const { deliveryCompanies, wilayas, addDeliveryCompany, updateDeliveryCompany, deleteDeliveryCompany, updateWilayaDeliveryPrice } = useStore();
@@ -57,10 +86,10 @@ export const DeliveryCompaniesManager: React.FC = () => {
   const handleSaveCompany = (e: React.FormEvent) => {
     e.preventDefault();
     if (isCreating) {
-      // Generate default pricing map
-      const defaultPricing: Record<number, { homePriceDZD: number; stopDeskPriceDZD: number; isSupported: boolean }> = {};
+      // Every wilaya is listed with empty prices, to be filled in by hand.
+      const emptyPricing: DeliveryCompany['wilayaPricing'] = {};
       wilayas.forEach(w => {
-        defaultPricing[w.code] = { homePriceDZD: 800, stopDeskPriceDZD: 500, isSupported: true };
+        emptyPricing[w.code] = { homePriceDZD: null, stopDeskPriceDZD: null, isSupported: true };
       });
 
       addDeliveryCompany({
@@ -72,7 +101,7 @@ export const DeliveryCompaniesManager: React.FC = () => {
         supportsStopDesk: supportsDesk,
         trackingUrlTemplate: trackingTemplate,
         isActive: true,
-        wilayaPricing: defaultPricing
+        wilayaPricing: emptyPricing
       });
       setIsCreating(false);
     } else if (isEditingCompany) {
@@ -316,7 +345,9 @@ export const DeliveryCompaniesManager: React.FC = () => {
                   <span>Tarification des 69 Wilayas — {selectedCompanyForPricing.name}</span>
                 </h4>
                 <p className="text-xs text-slate-400">
-                  Réglez le prix à domicile, prix Stop Desk et l'état de couverture de chaque wilaya indépendamment.
+                  Saisissez le prix à domicile et au bureau (Stop Desk) de chaque wilaya. Un prix vide s'affiche « À confirmer avec vous » chez le client, jamais « gratuit ».
+                  <br />
+                  أدخل سعر المنزل وسعر المكتب لكل ولاية. الخانة الفارغة تظهر للزبون «يؤكَّد معك هاتفيًا»، ولا تظهر مجانية.
                 </p>
               </div>
               <button
@@ -341,8 +372,8 @@ export const DeliveryCompaniesManager: React.FC = () => {
                 <tbody className="divide-y divide-blue-900/30">
                   {wilayas.map(w => {
                     const pricing = selectedCompanyForPricing.wilayaPricing[w.code] || {
-                      homePriceDZD: 800,
-                      stopDeskPriceDZD: 500,
+                      homePriceDZD: null,
+                      stopDeskPriceDZD: null,
                       isSupported: true
                     };
 
@@ -372,35 +403,35 @@ export const DeliveryCompaniesManager: React.FC = () => {
                           </button>
                         </td>
                         <td className="p-2.5">
-                          <input
-                            type="number"
+                          <PriceField
+                            key={`${selectedCompanyForPricing.id}-${w.code}`}
+                            label={`${w.nameFr} — domicile`}
                             value={pricing.homePriceDZD}
-                            onChange={(e) =>
+                            onSave={(price) =>
                               updateWilayaDeliveryPrice(
                                 selectedCompanyForPricing.id,
                                 w.code,
-                                Number(e.target.value),
+                                price,
                                 pricing.stopDeskPriceDZD,
                                 pricing.isSupported
                               )
                             }
-                            className="w-24 bg-[#050A14] text-white px-2 py-1 rounded border border-blue-900/60 font-mono text-xs"
                           />
                         </td>
                         <td className="p-2.5">
-                          <input
-                            type="number"
+                          <PriceField
+                            key={`${selectedCompanyForPricing.id}-${w.code}`}
+                            label={`${w.nameFr} — stop desk`}
                             value={pricing.stopDeskPriceDZD}
-                            onChange={(e) =>
+                            onSave={(price) =>
                               updateWilayaDeliveryPrice(
                                 selectedCompanyForPricing.id,
                                 w.code,
                                 pricing.homePriceDZD,
-                                Number(e.target.value),
+                                price,
                                 pricing.isSupported
                               )
                             }
-                            className="w-24 bg-[#050A14] text-white px-2 py-1 rounded border border-blue-900/60 font-mono text-xs"
                           />
                         </td>
                       </tr>
@@ -410,7 +441,28 @@ export const DeliveryCompaniesManager: React.FC = () => {
               </table>
             </div>
 
-            <div className="pt-3 border-t border-blue-900/40 flex justify-end">
+            <div className="pt-3 border-t border-blue-900/40 flex justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!window.confirm(`Vider tous les prix de ${selectedCompanyForPricing.name} ?\nإفراغ كل أسعار هذه الشركة؟`)) return;
+                  updateDeliveryCompany(selectedCompanyForPricing.id, {
+                    wilayaPricing: Object.fromEntries(
+                      wilayas.map(w => [
+                        w.code,
+                        {
+                          homePriceDZD: null,
+                          stopDeskPriceDZD: null,
+                          isSupported: selectedCompanyForPricing.wilayaPricing?.[w.code]?.isSupported !== false
+                        }
+                      ])
+                    )
+                  });
+                }}
+                className="px-4 py-2 rounded-xl bg-blue-950/60 text-slate-300 border border-blue-900/60 font-bold text-xs cursor-pointer"
+              >
+                Vider tous les prix — إفراغ كل الأسعار
+              </button>
               <button
                 onClick={() => setSelectedCompanyForPricingId(null)}
                 className="px-5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-bold text-xs"

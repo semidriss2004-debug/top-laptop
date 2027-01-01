@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { isOrderable, maxCartQuantity, zeroStockLabel } from '../utils/stockAvailability';
+import { availabilityLabel, customerAvailability, isOrderable, maxCartQuantity } from '../utils/stockAvailability';
 import { Product } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import { useCart } from '../context/CartContext';
@@ -146,8 +146,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
       ? Math.round((discountAmount / product.originalPriceDZD) * 100)
       : 0;
 
-  const isLowStock =
-    product.stock > 0 && product.stock <= Math.max(product.minStockAlert || 3, 3);
+  const availability = customerAvailability(product);
 
   const categoryLabel = getCategoryLabel(product.category, language);
 
@@ -897,33 +896,22 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
 
               {/* Stock Availability & Warranty Row */}
               <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
-                {product.stock > 0 ? (
+                <span
+                  className={`inline-flex items-center gap-2 px-3 py-1 rounded-full border ${
+                    {
+                      available: 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300',
+                      limited: 'bg-amber-950/60 border-amber-500/40 text-amber-300',
+                      unavailable: 'bg-slate-900 border-slate-600 text-slate-300',
+                    }[availability]
+                  }`}
+                >
                   <span
-                    className={`inline-flex items-center gap-2 px-3 py-1 rounded-full border ${
-                      isLowStock
-                        ? 'bg-amber-950/60 border-amber-500/40 text-amber-300'
-                        : 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
+                    className={`w-2 h-2 rounded-full ${
+                      { available: 'bg-emerald-400', limited: 'bg-amber-400', unavailable: 'bg-slate-500' }[availability]
                     }`}
-                  >
-                    <span
-                      className={`w-2 h-2 rounded-full animate-pulse ${
-                        isLowStock ? 'bg-amber-400' : 'bg-emerald-400'
-                      }`}
-                    />
-                    <span>
-                      {isLowStock
-                        ? language === 'ar'
-                          ? 'كمية محدودة'
-                          : 'Stock limité'
-                        : t('inStock')}
-                    </span>
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-950/60 border border-rose-500/40 text-rose-300">
-                    <span className="w-2 h-2 rounded-full bg-rose-400" />
-                    <span>{zeroStockLabel(language)}</span>
-                  </span>
-                )}
+                  />
+                  <span>{availabilityLabel(product, language)}</span>
+                </span>
 
                 {warranty && (
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0B1528] border border-blue-900/50 text-cyan-300">
@@ -1077,7 +1065,9 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                 >
                   <Truck className="w-5 h-5" />
                   <span>
-                    {language === 'ar'
+                    {!isOrderable(product)
+                      ? availabilityLabel(product, language)
+                      : language === 'ar'
                       ? `اطلب الآن — توصيل 69 ولاية (${formatPrice(mainLineTotal)})`
                       : `Commander maintenant — 69 Wilayas (${formatPrice(mainLineTotal)})`}
                   </span>
@@ -1591,9 +1581,7 @@ export const ProductLandingPage: React.FC<ProductLandingPageProps> = ({
                 ? language === 'ar'
                   ? 'اطلب الآن'
                   : 'Commander'
-                : language === 'ar'
-                ? 'غير متوفر للبيع'
-                : 'Plus commercialisé'}
+                : availabilityLabel(product, language)}
             </button>
           </div>
         </div>

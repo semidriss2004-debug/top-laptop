@@ -912,6 +912,7 @@ export interface OrderQuote {
   items: Array<{ productId: string; name: string; quantity: number; priceDZD: number; lineTotalDZD: number }>;
   subtotalDZD: number;
   deliveryFeeDZD: number;
+  deliveryFeePending?: boolean;
   totalDZD: number;
 }
 

@@ -121,6 +121,7 @@ test("S8-5. Report: revenue, purchase costs, gross profit, advertising, salaries
     ordersCount: 2,
     revenueDZD: 120000,
     pendingReviewRevenueDZD: 20000,
+    deliveryFeesDZD: 0,
     purchaseCostsDZD: 85000,
     grossProfitDZD: 35000,
     advertisingDZD: 8000,

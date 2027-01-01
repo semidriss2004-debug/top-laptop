@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createStoreDataHandler } from "../netlify/functions/store-data.mts";
 import { migratedProducts, normalizeProductStatus } from "../netlify/lib/products.mts";
-import { isOrderable, maxCartQuantity, zeroStockLabel } from "../src/utils/stockAvailability.ts";
+import { availabilityLabel, isOrderable, maxCartQuantity } from "../src/utils/stockAvailability.ts";
 import { CasMemStore, call, employee, env, get, loginToken, setupTestEnv } from "./helpers/testkit.mts";
 
 const companies = [{ id: "y", name: "Y", isActive: true, wilayaPricing: { "16": { homePriceDZD: 600, stopDeskPriceDZD: 400, isSupported: true } } }];
@@ -79,11 +79,9 @@ test("S3-4. Storefront helpers: zero stock is orderable and never labelled as on
   assert.equal(isOrderable({ stock: -2 }), true);
   assert.equal(isOrderable({ stock: 0, discontinued: true }), false);
   assert.equal(maxCartQuantity({ stock: 0 }), 99);
-  assert.equal(maxCartQuantity({ stock: 4 }), 4);
-  for (const lang of ["fr", "ar"]) {
-    const label = zeroStockLabel(lang);
-    assert.doesNotMatch(label, /\b1\b|١/);
-  }
-  assert.match(zeroStockLabel("fr"), /très limitée/);
+  assert.equal(maxCartQuantity({ stock: 4 }), 99, "the cap must not reveal the real count");
+  // Shop rule: at zero the product stays plainly "available".
+  assert.equal(availabilityLabel({ stock: 0 }, "fr"), "Disponible");
+  assert.equal(availabilityLabel({ stock: 0 }, "ar"), "متوفر");
   assert.equal(normalizeProductStatus({ status: "preorder" } as any).status, "preorder");
 });

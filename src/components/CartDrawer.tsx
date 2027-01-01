@@ -2,6 +2,8 @@ import React from 'react';
 import { useCart } from '../context/CartContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useStore } from '../context/StoreContext';
+import { deliveryToConfirmLabel, quoteDelivery } from '../utils/deliveryPricing';
+import { brandLabel } from '../utils/productClaims';
 import { 
   X, 
   Trash2, 
@@ -18,13 +20,18 @@ interface CartDrawerProps {
 }
 
 export const CartDrawer: React.FC<CartDrawerProps> = ({ onProceedToCheckout }) => {
-  const { items, removeFromCart, updateQuantity, isCartOpen, setIsCartOpen, subtotalDZD, totalItemsCount } = useCart();
+  const { items, removeFromCart, updateQuantity, isCartOpen, setIsCartOpen, subtotalDZD, totalItemsCount, delivery, setDelivery } = useCart();
   const { t, language } = useLanguage();
-  const { settings } = useStore();
+  const { deliveryCompanies, wilayas } = useStore();
 
   if (!isCartOpen) return null;
 
   const formatPrice = (price: number) => price.toLocaleString('fr-DZ') + ' ' + t('dzd');
+
+  // The same quote the checkout and the server use.
+  const quote = quoteDelivery(deliveryCompanies, delivery);
+  const activeWilayas = wilayas.filter((w) => w.isActive);
+  const deliveryPrice = (fee: number | null) => (fee === null ? deliveryToConfirmLabel(language) : formatPrice(fee));
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden bg-black/70 backdrop-blur-sm">
@@ -109,7 +116,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ onProceedToCheckout }) =
                     </div>
 
                     <div className="text-[10px] text-cyan-400 font-mono mt-0.5">
-                      {product.brand}{product.processor ? ` • ${product.processor}` : product.isDigital ? (language === 'ar' ? ' • ترخيص رقمي' : ' • Licence Numérique') : product.category === 'laptop_bags_cases' ? (language === 'ar' ? ' • حقائب الحاسوب' : ' • Bagagerie PC') : ''}
+                      {[
+                        brandLabel(product),
+                        product.processor ||
+                          (product.isDigital
+                            ? language === 'ar' ? 'ترخيص رقمي' : 'Licence Numérique'
+                            : product.category === 'laptop_bags_cases'
+                            ? language === 'ar' ? 'حقائب الحاسوب' : 'Bagagerie PC'
+                            : ''),
+                      ].filter(Boolean).join(' • ')}
                     </div>
                   </div>
 
@@ -147,15 +162,47 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ onProceedToCheckout }) =
         {/* Drawer Footer / Checkout summary */}
         {items.length > 0 && (
           <div className="p-5 border-t border-blue-900/40 bg-[#050A14] space-y-4">
-            {/* Algerian Delivery note */}
-            <div className="flex items-center justify-between text-xs text-slate-400 bg-blue-950/40 p-2.5 rounded-xl border border-blue-900/40">
-              <span className="flex items-center gap-1.5">
-                <Truck className="w-4 h-4 text-cyan-400" />
-                <span>{t('deliveryFee')}</span>
-              </span>
-              <span className="font-mono font-bold text-cyan-300">
-                {settings.flatDeliveryFeeDZD.toLocaleString('fr-DZ')} {t('dzd')}
-              </span>
+            {/* Delivery: same choice and price as the checkout */}
+            <div className="space-y-2 text-xs text-slate-300 bg-blue-950/40 p-2.5 rounded-xl border border-blue-900/40">
+              <div className="flex items-center gap-2">
+                <Truck className="w-4 h-4 text-cyan-400 flex-shrink-0" />
+                <label htmlFor="cart-wilaya" className="whitespace-nowrap">
+                  {language === 'ar' ? 'التوصيل إلى' : 'Livraison vers'}
+                </label>
+                <select
+                  id="cart-wilaya"
+                  value={delivery.wilayaCode}
+                  onChange={(e) => setDelivery({ wilayaCode: Number(e.target.value) })}
+                  className="flex-1 min-w-0 bg-[#050A14] text-white rounded-lg px-2 py-1.5 border border-blue-900/60"
+                >
+                  {(activeWilayas.length > 0 ? activeWilayas : wilayas).map((w) => (
+                    <option key={w.code} value={w.code}>
+                      {language === 'ar' ? w.nameAr : w.nameFr}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {([
+                  ['home', language === 'ar' ? 'إلى المنزل' : 'À domicile', quote.homePrice, quote.company?.supportsHomeDelivery !== false],
+                  ['stopdesk', language === 'ar' ? 'إلى المكتب' : 'Au bureau', quote.stopDeskPrice, quote.company?.supportsStopDesk !== false],
+                ] as const).map(([method, label, fee, offered]) =>
+                  offered ? (
+                    <button
+                      key={method}
+                      type="button"
+                      aria-pressed={quote.method === method}
+                      onClick={() => setDelivery({ method })}
+                      className={`p-2 rounded-lg border text-start cursor-pointer ${
+                        quote.method === method ? 'border-cyan-400 bg-blue-950 text-white' : 'border-blue-900/60 text-slate-400'
+                      }`}
+                    >
+                      <span className="block">{label}</span>
+                      <span className="block font-bold text-cyan-300">{deliveryPrice(fee)}</span>
+                    </button>
+                  ) : null
+                )}
+              </div>
             </div>
 
             {/* Subtotal and Total */}
@@ -165,9 +212,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ onProceedToCheckout }) =
                 <span className="font-mono">{formatPrice(subtotalDZD)}</span>
               </div>
               <div className="flex justify-between text-base font-bold text-white pt-1 border-t border-blue-900/30">
-                <span>{t('total')}</span>
+                <span>
+                  {t('total')}
+                  {quote.fee === null && (
+                    <span className="text-xs font-normal text-slate-400"> {language === 'ar' ? '(دون التوصيل)' : '(hors livraison)'}</span>
+                  )}
+                </span>
                 <span className="text-cyan-400 font-mono text-lg font-black">
-                  {formatPrice(subtotalDZD + settings.flatDeliveryFeeDZD)}
+                  {formatPrice(subtotalDZD + (quote.fee ?? 0))}
                 </span>
               </div>
             </div>
