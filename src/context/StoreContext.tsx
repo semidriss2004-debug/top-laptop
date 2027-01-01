@@ -23,7 +23,7 @@ import {
 import { DEFAULT_CATEGORIES } from '../data/defaultCategories';
 import { setCategories as setCategoryRegistry, getCategories as getRegistryCategories } from '../utils/categoryRegistry';
 import { INITIAL_PRODUCTS, INITIAL_SETTINGS, INITIAL_EMPLOYEES } from '../data/initialProducts';
-import { INITIAL_69_WILAYAS } from '../data/wilayas69';
+import { ALGERIA_WILAYAS, withOfficialWilayas } from '../data/wilayas';
 import { INITIAL_DELIVERY_COMPANIES } from '../data/initialDeliveryCompanies';
 import {
   fetchAllCloudAndLocalState,
@@ -270,6 +270,9 @@ const StoreContext = createContext<StoreContextType | undefined>(undefined);
 
 const DEFAULT_SAMPLE_ORDERS: Order[] = [];
 
+/** How often an open visitor page may reload the store data. */
+const VISITOR_REFRESH_MS = 5 * 60 * 1000;
+
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // 1. Products (Fixed: never reset if categories are edited or deleted)
   const [products, setProducts] = useState<Product[]>(() => {
@@ -293,12 +296,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const saved = localStorage.getItem('top_laptop_wilayas_69');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) return withOfficialWilayas(parsed);
       }
     } catch (e) {
       console.error(e);
     }
-    return INITIAL_69_WILAYAS;
+    return ALGERIA_WILAYAS;
   });
 
   // 2b. Product categories (managed from the admin panel; defaults until edited)
@@ -569,7 +572,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     }
     if (Array.isArray(remote.wilayas) && remote.wilayas.length > 0) {
-      setWilayas(remote.wilayas);
+      setWilayas(withOfficialWilayas(remote.wilayas));
     }
     if (Array.isArray(remote.deliveryCompanies)) {
       setDeliveryCompanies(remote.deliveryCompanies);
@@ -602,23 +605,31 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Hydrate from Netlify Cloud Blobs & IndexedDB on startup, window focus, & live polling
   useEffect(() => {
     let isMounted = true;
+    let lastHydration = 0;
 
     const runHydration = () => {
       if (!isMounted) return;
+      lastHydration = Date.now();
       refreshFromCloud().catch(() => {});
-      refreshCustomersFromDb().catch(() => {});
+      if (getCloudAuthKey()) refreshCustomersFromDb().catch(() => {});
     };
+    // Staff see new orders within seconds. Visitors only need fresh prices now and
+    // then (the server checks every price again when an order is placed).
+    const isDue = () =>
+      Boolean(getCloudAuthKey()) ||
+      !hasReceivedCloudCatalogue() ||
+      Date.now() - lastHydration >= VISITOR_REFRESH_MS;
 
     runHydration();
 
     const handleVisibilityOrFocus = () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && isDue()) {
         runHydration();
       }
     };
 
     const pollInterval = setInterval(() => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && isDue()) {
         runHydration();
       }
     }, 8000);
@@ -1249,7 +1260,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (parsed.products && parsed.orders && parsed.settings) {
         setProducts(parsed.products);
         setOrders(parsed.orders);
-        if (parsed.wilayas) setWilayas(parsed.wilayas);
+        if (parsed.wilayas) setWilayas(withOfficialWilayas(parsed.wilayas));
         if (parsed.deliveryCompanies) setDeliveryCompanies(parsed.deliveryCompanies);
         const restoredEmployees = parsed.employees
           ? migrateEmployeesDocPermissions(stripEmployeesListSecrets(parsed.employees)).employees

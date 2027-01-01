@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { useStore } from '../context/StoreContext';
-import { ProductBrand } from '../types';
+import { brandLabel } from '../utils/productClaims';
 import { Filter, RotateCcw, Check, ChevronDown, ChevronUp } from 'lucide-react';
 import { useBackButtonClose } from '../utils/backButton';
 
@@ -20,11 +20,6 @@ interface FiltersProps {
   onReset: () => void;
   resultsCount: number;
 }
-
-const DEFAULT_BRANDS: ProductBrand[] = [
-  'ASUS', 'Apple', 'Lenovo', 'Dell', 'HP', 'Acer', 'MSI',
-  'Microsoft', 'Kaspersky', 'ESET', 'Adobe', 'Autodesk', 'Targus', 'Samsonite', 'Havit'
-];
 
 export const Filters: React.FC<FiltersProps> = ({
   selectedCategory,
@@ -52,11 +47,11 @@ export const Filters: React.FC<FiltersProps> = ({
     ...activeCategories.map((c) => ({ id: c.id, labelFr: c.nameFr, labelAr: c.nameAr })),
   ];
 
-  // Combine default brands with any active brand in catalog
-  const availableBrands = React.useMemo(() => {
-    const dynamicBrands = Array.from(new Set(products.map(p => p.brand)));
-    return Array.from(new Set([...DEFAULT_BRANDS, ...dynamicBrands]));
-  }, [products]);
+  // Only brands with at least one product; "Other" says nothing to a customer
+  const availableBrands = React.useMemo(
+    () => Array.from(new Set(products.flatMap((p) => brandLabel(p) ?? []))),
+    [products]
+  );
 
   const getCategoryCount = (catId: string) =>
     catId === 'all' ? products.length : products.filter(p => p.category === catId).length;

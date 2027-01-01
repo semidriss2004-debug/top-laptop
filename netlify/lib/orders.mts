@@ -7,6 +7,7 @@
 // has not yet seen (in which case the order is refused with the new prices).
 // ============================================================================
 
+import { officialWilayaCode } from "../../src/data/wilayas.ts";
 import { randomInt } from "node:crypto";
 import { normalizeAlgerianPhone } from "./phone.mts";
 
@@ -211,7 +212,8 @@ export function buildServerOrder(args: {
     quoteItems.push({ productId, name, quantity: line.quantity, priceDZD: price, lineTotalDZD: price * line.quantity });
   }
 
-  const wilayaCode = Number((input.wilaya as Record<string, unknown> | undefined)?.code);
+  const wilayaIn = (input.wilaya as Record<string, unknown> | undefined) || {};
+  const wilayaCode = officialWilayaCode(Number(wilayaIn.code), wilayaIn.nameFr);
   const wilaya = wilayas.find((w) => w && Number(w.code) === wilayaCode);
   if (!Number.isInteger(wilayaCode) || wilayaCode < 1 || (wilayas.length > 0 && !wilaya)) {
     return { ok: false, status: 400, code: "INVALID_ORDER", error: "Unknown wilaya" };

@@ -229,7 +229,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({ product, onClose, on
                     <span>{product.stock > 0 ? `${t('inStock')} (${product.stock})` : zeroStockLabel(language)}</span>
                   </span>
 
-                  {product.warrantyMonths && (
+                  {Boolean(product.warrantyMonths) && (
                     <span className="flex items-center gap-1.5 text-cyan-300">
                       <ShieldCheck className="w-3.5 h-3.5" />
                       <span>{t('warranty')}: {product.warrantyMonths} {t('months')}</span>

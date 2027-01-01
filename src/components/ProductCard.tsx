@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { hasRealDiscount } from '../utils/pricing';
 import { getFilledComputerSpecs, type ComputerSpecKey } from '../utils/computerProducts';
+import { brandLabel, warrantyLabel } from '../utils/productClaims';
 import { durationLabel, licenseTypeLabel, devicesLabel } from '../utils/digitalLabels';
 
 interface ProductCardProps {
@@ -47,6 +48,9 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, onO
   const { addToCart, items } = useCart();
   const { activeTheme } = useTheme();
   const { settings } = useStore();
+
+  const warranty = warrantyLabel(product, language);
+  const brand = brandLabel(product);
 
   const isItemInCart = items.some(item => item.product.id === product.id);
 
@@ -138,11 +142,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, onO
           )}
         </div>
 
-        <div className="absolute top-2.5 end-2.5 z-10">
-          <span className="px-2.5 py-0.5 rounded-md bg-slate-900/80 backdrop-blur-md text-xs font-mono font-bold text-cyan-300 border border-blue-500/30">
-            {product.brand}
-          </span>
-        </div>
+        {brand && (
+          <div className="absolute top-2.5 end-2.5 z-10">
+            <span className="px-2.5 py-0.5 rounded-md bg-slate-900/80 backdrop-blur-md text-xs font-mono font-bold text-cyan-300 border border-blue-500/30">
+              {brand}
+            </span>
+          </div>
+        )}
 
         {/* Full-Page Product Landing Link overlay */}
         <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/40 backdrop-blur-xs">
@@ -168,10 +174,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, onO
         <div>
           <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono mb-1">
             <span className="uppercase tracking-wider">{product.sku}</span>
-            {product.warrantyMonths && (
+            {warranty && (
               <span className="flex items-center gap-1 text-cyan-400">
                 <Shield className="w-3 h-3" />
-                <span>{product.warrantyMonths} {t('months')}</span>
+                <span>{warranty}</span>
               </span>
             )}
           </div>
@@ -219,7 +225,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, onO
         ) : null}
 
         {/* Price & Action Row */}
-        <div className="pt-2 border-t border-blue-900/40 flex items-end justify-between gap-3">
+        <div className="pt-3 border-t border-blue-900/40 space-y-3">
           <div>
             {hasRealDiscount(product) && (
               <span className="text-xs text-slate-500 line-through block font-mono">
@@ -227,17 +233,18 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, onO
               </span>
             )}
             <div 
-              className="text-base sm:text-lg font-black font-mono tracking-tight leading-none"
+              className="text-lg font-black font-mono tracking-tight leading-none whitespace-nowrap"
               style={{ color: activeTheme.accentColor }}
             >
               {formatPrice(product.priceDZD)}
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-stretch gap-2">
             <button
               onClick={handleQuickWhatsApp}
               title={language === 'ar' ? 'اطلب عبر واتساب' : 'Commander via WhatsApp'}
+              aria-label={language === 'ar' ? 'اطلب عبر واتساب' : 'Commander via WhatsApp'}
               className="p-2.5 rounded-xl bg-[#0F223D] hover:bg-[#152E52] border border-green-500/40 text-green-400 hover:text-green-300 transition-all cursor-pointer"
             >
               <MessageCircle className="w-4 h-4" />
@@ -247,10 +254,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, onO
               <button
                 onClick={handleQuickOrderNow}
                 title={language === 'ar' ? 'اطلب الآن (تأكيد الطلب)' : 'Commander maintenant'}
-                className="p-2.5 sm:px-3 sm:py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-bold text-xs flex items-center gap-1 transition-all shadow-md cursor-pointer"
+                className="order-first flex-1 min-w-0 px-3 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-bold text-sm flex items-center justify-center gap-1.5 transition-all shadow-md cursor-pointer"
               >
-                <Truck className="w-4 h-4" />
-                <span className="hidden sm:inline">{language === 'ar' ? 'اطلب الآن' : 'Commander'}</span>
+                <Truck className="w-4 h-4 flex-shrink-0" />
+                <span className="whitespace-nowrap">{language === 'ar' ? 'اطلب الآن' : 'Commander'}</span>
               </button>
             )}
 
@@ -258,6 +265,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, onO
               disabled={!isOrderable(product)}
               onClick={handleAddToCart}
               title={t('addToCart')}
+              aria-label={t('addToCart')}
               className={`p-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer ${
                 !isOrderable(product)
                   ? 'bg-slate-800 text-slate-500 cursor-not-allowed'

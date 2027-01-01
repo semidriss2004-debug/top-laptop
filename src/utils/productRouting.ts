@@ -1,5 +1,6 @@
 import { Product, ProductCategory } from '../types';
 import { isValidCategoryId } from './categoryRegistry';
+import { POLICY_IDS, type PolicyId } from '../data/policies';
 
 export const PUBLIC_CATEGORIES: ProductCategory[] = [
   'gaming',
@@ -109,6 +110,18 @@ export function getCategoryParamFromLocation(): ProductCategory | null {
   return null;
 }
 
+export function buildPolicyUrl(policy: PolicyId): string {
+  return `/politique/${policy}`;
+}
+
+/** The returns, terms or privacy page named in the address, if any. */
+export function getPolicyFromLocation(): PolicyId | null {
+  if (typeof window === 'undefined') return null;
+  const match = window.location.pathname.match(/^\/politique\/([a-z]+)\/?$/i);
+  const id = match?.[1].toLowerCase();
+  return POLICY_IDS.find((policy) => policy === id) ?? null;
+}
+
 /**
  * Returns true if the current URL path is an unrecognized SPA path (e.g. /admin, /cart, /category/invalid)
  * rather than `/`, a valid `/category/:category`, or `/product/:param`.
@@ -118,6 +131,7 @@ export function isUnknownLocationPath(): boolean {
   const pathname = window.location.pathname;
   if (pathname === '/' || pathname === '') return false;
   if (/^\/product\/[^/?#]+\/?$/i.test(pathname)) return false;
+  if (getPolicyFromLocation()) return false;
   const catMatch = pathname.match(/^\/category\/([^/?#]+)\/?$/i);
   if (catMatch) {
     return !VALID_CATEGORY_SET.has(decodeURIComponent(catMatch[1]).toLowerCase());

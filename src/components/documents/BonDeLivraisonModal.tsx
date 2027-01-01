@@ -2,6 +2,7 @@ import React from 'react';
 import { Order } from '../../types';
 import { useLanguage } from '../../context/LanguageContext';
 import { useStore } from '../../context/StoreContext';
+import { workingEmail } from '../../config/siteConfig';
 import { useTheme } from '../../context/ThemeContext';
 import { 
   X, 
@@ -133,7 +134,7 @@ export const BonDeLivraisonModal: React.FC<BonDeLivraisonModalProps> = ({
               <div className="text-[11px] text-slate-600 space-y-0.5 pt-1">
                 <div>📍 {settings.storeAddress}</div>
                 <div>📞 Tél: {settings.contactPhone} | WhatsApp: {settings.whatsappNumber}</div>
-                <div>✉️ Email: {settings.contactEmail}</div>
+                {workingEmail(settings.contactEmail) && <div>✉️ Email: {workingEmail(settings.contactEmail)}</div>}
                 {(settings.tradeRegisterRC?.trim() || settings.taxNumberNIF?.trim()) && (
                   <div className="text-[10px] font-mono text-slate-500">
                     {[

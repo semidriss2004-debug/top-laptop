@@ -1,0 +1,32 @@
+# The shop's real checks: type check, build and every file in tests/.
+
+name: Tests
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Type check and build
+        run: npx tsc -b && npx vite build
+
+      - name: Tests
+        run: npx --yes tsx@4 --test tests/*.test.ts tests/*.test.mts
