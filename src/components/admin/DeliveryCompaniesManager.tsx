@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { DeliveryCompany } from '../../types';
@@ -11,6 +11,31 @@ import {
   MapPin, 
   Phone 
 } from 'lucide-react';
+
+/** Saves when the field is left (or on Enter), not on every key. */
+const PriceInput: React.FC<{ label: string; value: number; onSave: (value: number) => Promise<boolean> }> = ({ label, value, onSave }) => {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  const save = async () => {
+    const next = Number(text);
+    if (text.trim() === '' || !Number.isFinite(next) || next < 0) return setText(String(value));
+    if (next !== value && !(await onSave(next))) setText(String(value));
+  };
+  return (
+    <input
+      type="number"
+      min={0}
+      aria-label={label}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={save}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+      }}
+      className="w-24 bg-[#050A14] text-white px-2 py-1 rounded border border-blue-900/60 font-mono text-xs"
+    />
+  );
+};
 
 export const DeliveryCompaniesManager: React.FC = () => {
   const { deliveryCompanies, wilayas, addDeliveryCompany, updateDeliveryCompany, deleteDeliveryCompany, updateWilayaDeliveryPrice } = useStore();
@@ -54,7 +79,15 @@ export const DeliveryCompaniesManager: React.FC = () => {
     setIsCreating(false);
   };
 
-  const handleSaveCompany = (e: React.FormEvent) => {
+  const [actionError, setActionError] = useState('');
+  const report = (res: { ok: boolean; error?: string }) => {
+    setActionError(res.ok ? '' : res.error || 'Action refusée');
+    return res.ok;
+  };
+  const savePrice = async (code: number, p: { homePriceDZD: number; stopDeskPriceDZD: number; isSupported: boolean }) =>
+    report(await updateWilayaDeliveryPrice(selectedCompanyForPricingId || '', code, p.homePriceDZD, p.stopDeskPriceDZD, p.isSupported));
+
+  const handleSaveCompany = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isCreating) {
       // Generate default pricing map
@@ -63,7 +96,7 @@ export const DeliveryCompaniesManager: React.FC = () => {
         defaultPricing[w.code] = { homePriceDZD: 800, stopDeskPriceDZD: 500, isSupported: true };
       });
 
-      addDeliveryCompany({
+      const res = await addDeliveryCompany({
         name,
         phone,
         website,
@@ -74,9 +107,9 @@ export const DeliveryCompaniesManager: React.FC = () => {
         isActive: true,
         wilayaPricing: defaultPricing
       });
-      setIsCreating(false);
+      if (report(res)) setIsCreating(false);
     } else if (isEditingCompany) {
-      updateDeliveryCompany(isEditingCompany.id, {
+      const res = await updateDeliveryCompany(isEditingCompany.id, {
         name,
         phone,
         website,
@@ -84,8 +117,8 @@ export const DeliveryCompaniesManager: React.FC = () => {
         supportsHomeDelivery: supportsHome,
         supportsStopDesk: supportsDesk,
         trackingUrlTemplate: trackingTemplate
-      });
-      setIsEditingCompany(null);
+      }, isEditingCompany.rev);
+      if (report(res)) setIsEditingCompany(null);
     }
   };
 
@@ -111,6 +144,15 @@ export const DeliveryCompaniesManager: React.FC = () => {
           <span>Ajouter un Transporteur</span>
         </button>
       </div>
+
+      {actionError && (
+        <div role="alert" className="fixed bottom-4 inset-x-4 z-[60] mx-auto max-w-lg p-3.5 rounded-xl bg-rose-950 border border-rose-500/60 text-rose-200 text-xs font-bold flex items-start justify-between gap-3">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError('')} aria-label="Fermer">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Companies Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -140,7 +182,7 @@ export const DeliveryCompaniesManager: React.FC = () => {
 
               {/* Toggle Active Button */}
               <button
-                onClick={() => updateDeliveryCompany(comp.id, { isActive: !comp.isActive })}
+                onClick={async () => report(await updateDeliveryCompany(comp.id, { isActive: !comp.isActive }, comp.rev))}
                 className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
                   comp.isActive 
                     ? 'bg-emerald-950 text-emerald-300 border-emerald-600' 
@@ -185,9 +227,9 @@ export const DeliveryCompaniesManager: React.FC = () => {
                   <Edit className="w-3.5 h-3.5" />
                 </button>
                 <button
-                  onClick={() => {
+                  onClick={async () => {
                     if (window.confirm(`Supprimer ${comp.name} ?`)) {
-                      deleteDeliveryCompany(comp.id);
+                      report(await deleteDeliveryCompany(comp.id));
                     }
                   }}
                   className="p-1.5 rounded-lg bg-rose-950/40 text-rose-300 hover:text-white"
@@ -353,15 +395,7 @@ export const DeliveryCompaniesManager: React.FC = () => {
                         </td>
                         <td className="p-2.5">
                           <button
-                            onClick={() =>
-                              updateWilayaDeliveryPrice(
-                                selectedCompanyForPricing.id,
-                                w.code,
-                                pricing.homePriceDZD,
-                                pricing.stopDeskPriceDZD,
-                                !pricing.isSupported
-                              )
-                            }
+                            onClick={() => savePrice(w.code, { ...pricing, isSupported: !pricing.isSupported })}
                             className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                               pricing.isSupported
                                 ? 'bg-emerald-950 text-emerald-300 border border-emerald-500'
@@ -372,35 +406,17 @@ export const DeliveryCompaniesManager: React.FC = () => {
                           </button>
                         </td>
                         <td className="p-2.5">
-                          <input
-                            type="number"
+                          <PriceInput
+                            label={`${w.nameFr} domicile`}
                             value={pricing.homePriceDZD}
-                            onChange={(e) =>
-                              updateWilayaDeliveryPrice(
-                                selectedCompanyForPricing.id,
-                                w.code,
-                                Number(e.target.value),
-                                pricing.stopDeskPriceDZD,
-                                pricing.isSupported
-                              )
-                            }
-                            className="w-24 bg-[#050A14] text-white px-2 py-1 rounded border border-blue-900/60 font-mono text-xs"
+                            onSave={(v) => savePrice(w.code, { ...pricing, homePriceDZD: v })}
                           />
                         </td>
                         <td className="p-2.5">
-                          <input
-                            type="number"
+                          <PriceInput
+                            label={`${w.nameFr} stop desk`}
                             value={pricing.stopDeskPriceDZD}
-                            onChange={(e) =>
-                              updateWilayaDeliveryPrice(
-                                selectedCompanyForPricing.id,
-                                w.code,
-                                pricing.homePriceDZD,
-                                Number(e.target.value),
-                                pricing.isSupported
-                              )
-                            }
-                            className="w-24 bg-[#050A14] text-white px-2 py-1 rounded border border-blue-900/60 font-mono text-xs"
+                            onSave={(v) => savePrice(w.code, { ...pricing, stopDeskPriceDZD: v })}
                           />
                         </td>
                       </tr>

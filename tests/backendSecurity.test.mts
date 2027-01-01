@@ -174,7 +174,7 @@ function buildSeedStore() {
           role: "SALES_AGENT",
           isActive: true,
           passcodeHash: hashPasscode("sales-pass-777"),
-          customPermissions: ["manage_orders"],
+          customPermissions: ["manage_orders", "manage_customers"],
           createdAt: "2026-01-01T00:00:00.000Z",
         },
       ],
@@ -321,7 +321,7 @@ test("2. Hardcoded BOOTSTRAP_ADMIN_KEY is removed; env-only bootstrap works stri
   const handler = createStoreDataHandler({ store: emptyStore, rateLimitStore: rlStore });
 
   // Former hardcoded default must be rejected
-  const legacyAttempt = await loginAs(handler, "toplaptop2026", "10.0.0.1");
+  const legacyAttempt = await loginAs(handler, "code-par-defaut-1", "10.0.0.1");
   assert.equal(legacyAttempt.status, 401);
 
   // When BOOTSTRAP_ADMIN_KEY env var is explicitly set on an empty store, login succeeds

@@ -359,6 +359,25 @@ export type StoreKey =
   | 'customers'
   | 'categories';
 
+/**
+ * Lists the server changes one record at a time (productUpdate, documentCreate, ...).
+ * The browser only keeps a copy to read: it never sends such a list back, so an old
+ * tab can never undo newer work.
+ */
+const SERVER_RECORD_KEYS: ReadonlySet<StoreKey> = new Set<StoreKey>([
+  'products',
+  'customers',
+  'deliveryCompanies',
+  'wilayas',
+  'commercialDocuments',
+  'documentSettings',
+  'employees',
+  'categories',
+]);
+
+/** Records the server leaves out of its answer when this employee may not read them. */
+const PERMISSION_BOUND_KEYS: ReadonlySet<StoreKey> = new Set<StoreKey>(['customers', 'commercialDocuments', 'documentSettings']);
+
 export const LOCAL_STORAGE_KEY_MAP: Record<StoreKey, string> = {
   products: 'top_laptop_products_v3',
   settings: 'top_laptop_settings_v2',
@@ -470,6 +489,18 @@ function clearKeyDirtyIfUnchanged(key: StoreKey, syncedTs: number): void {
   } catch {
     // ignore
   }
+}
+
+/** Saved, or refused for good (not allowed, out of date, invalid). Anything else is worth another try. */
+function isFinalAnswer(status: number): boolean {
+  return (status >= 200 && status < 300) || [400, 403, 409, 413].includes(status);
+}
+
+/** Keeps a server answer on this device, without ever sending it back. */
+export function cacheStoreKey(key: StoreKey, value: unknown): void {
+  safeLocalStorageSet(LOCAL_STORAGE_KEY_MAP[key], value);
+  idbSet(key, value);
+  if (key === 'products' && getCloudAuthKey()) setAuthenticatedProductsCache(true);
 }
 
 function openIDB(): Promise<IDBDatabase> {
@@ -632,49 +663,33 @@ export function fetchAllCloudAndLocalState(force = false): Promise<Partial<Recor
               const localTs = effectiveLocalTs[k] || 0;
               const dirtyTs = isAuthorizedSession ? getDirtyKeys()[k] || 0 : 0;
 
-              // Never allow an empty employees list to overwrite production employee accounts in Netlify Blobs
-              if (k === 'employees' && Array.isArray(result.employees) && result.employees.length === 0 && hasCloud) {
-                const cleanCloudEmps = stripEmployeesListSecrets(cloudVal);
-                result.employees = cleanCloudEmps;
-                setLocalTimestamp('employees', cloudTs);
-                idbTimestamps.employees = cloudTs;
-                await idbSet('employees', cleanCloudEmps);
-                safeLocalStorageSet(LOCAL_STORAGE_KEY_MAP.employees, cleanCloudEmps);
-                continue;
-              }
-
-              // When transitioning from public visitor to authenticated admin, local `products` holds the
-              // public-sanitized snapshot (without licenseKeys / purchasePriceDZD). Always hydrate full
-              // authoritative `products` from Netlify Blobs unless an admin explicitly dirtied `products`.
-              if (
-                k === 'products' &&
-                isAuthorizedSession &&
-                dirtyTs === 0 &&
-                !hasAuthenticatedProductsCache() &&
-                hasCloud &&
-                cloudVal !== undefined &&
-                cloudVal !== null
-              ) {
-                result.products = cloudVal;
-                setLocalTimestamp('products', cloudTs);
-                idbTimestamps.products = cloudTs;
-                await idbSet('products', cloudVal);
-                safeLocalStorageSet(LOCAL_STORAGE_KEY_MAP.products, cloudVal);
-                setAuthenticatedProductsCache(true);
+              // Lists owned by the server: its copy always wins, and ours is never sent.
+              if (SERVER_RECORD_KEYS.has(k)) {
+                if (isAuthorizedSession) clearKeyDirtyIfUnchanged(k, Date.now());
+                if (hasCloud && cloudVal !== undefined && cloudVal !== null) {
+                  const safeVal = k === 'employees' ? stripEmployeesListSecrets(cloudVal) : cloudVal;
+                  result[k] = safeVal;
+                  setLocalTimestamp(k, cloudTs);
+                  idbTimestamps[k] = cloudTs;
+                  await idbSet(k, safeVal);
+                  safeLocalStorageSet(LOCAL_STORAGE_KEY_MAP[k], safeVal);
+                  if (k === 'products') setAuthenticatedProductsCache(isAuthorizedSession);
+                } else if (isAuthorizedSession && PERMISSION_BOUND_KEYS.has(k)) {
+                  const empty = k === 'documentSettings' ? null : [];
+                  result[k] = empty ?? undefined;
+                  await idbSet(k, empty);
+                  localStorage.removeItem(LOCAL_STORAGE_KEY_MAP[k]);
+                }
                 continue;
               }
 
               // If local device has unsynced edits (`dirtyTs > 0`), NEVER let Cloud overwrite them on refresh!
               if (dirtyTs > 0 && result[k] !== undefined) {
-                if (k === 'employees' && Array.isArray(result.employees) && result.employees.length === 0) {
-                  clearKeyDirtyIfUnchanged('employees', Date.now());
-                } else {
-                  const pushTs = Math.max(localTs, cloudTs + 1, Date.now());
-                  setLocalTimestamp(k, pushTs);
-                  idbTimestamps[k] = pushTs;
-                  newerLocalToPush[k] = { updatedAt: pushTs, value: result[k] };
-                  continue;
-                }
+                const pushTs = Math.max(localTs, cloudTs + 1, Date.now());
+                setLocalTimestamp(k, pushTs);
+                idbTimestamps[k] = pushTs;
+                newerLocalToPush[k] = { updatedAt: pushTs, value: result[k] };
+                continue;
               }
 
               // Special handling for `orders`: ALWAYS merge local and cloud orders by ID so no order from any phone/PC is ever lost!
@@ -698,59 +713,16 @@ export function fetchAllCloudAndLocalState(force = false): Promise<Partial<Recor
                 idbTimestamps.orders = maxTs;
                 await idbSet('orders', mergedOrders);
                 safeLocalStorageSet(LOCAL_STORAGE_KEY_MAP.orders, mergedOrders);
-
-                if (isAuthorizedSession && (!hasCloud || mergedOrders.length > remoteOrders.length)) {
-                  newerLocalToPush.orders = { updatedAt: maxTs, value: mergedOrders };
-                }
                 continue;
               }
 
-              // Merge commercialDocuments by ID using updatedAt/createdAt so no issued document or receipt is lost
-              if (k === 'commercialDocuments') {
-                if (!hasCloud && !isAuthorizedSession) {
-                  continue;
-                }
-                const localDocs = Array.isArray(result.commercialDocuments) ? result.commercialDocuments : [];
-                const remoteDocs = Array.isArray(cloudVal) ? cloudVal : [];
-                const mergedDocs = mergeOrdersById(remoteDocs, localDocs);
-
-                result.commercialDocuments = mergedDocs;
-                const maxTs = Math.max(cloudTs, localTs, Date.now());
-                setLocalTimestamp('commercialDocuments', maxTs);
-                idbTimestamps.commercialDocuments = maxTs;
-                await idbSet('commercialDocuments', mergedDocs);
-                safeLocalStorageSet(LOCAL_STORAGE_KEY_MAP.commercialDocuments, mergedDocs);
-
-                if (isAuthorizedSession && (!hasCloud || mergedDocs.length > remoteDocs.length)) {
-                  newerLocalToPush.commercialDocuments = { updatedAt: maxTs, value: mergedDocs };
-                }
-                continue;
-              }
-
-              if (hasCloud && cloudVal !== undefined && cloudVal !== null && cloudTs >= localTs) {
-                // Cloud is newer or equal -> adopt Cloud value on this device (Phone or PC)
-                const safeCloudVal = k === 'employees' ? stripEmployeesListSecrets(cloudVal) : cloudVal;
-                result[k] = safeCloudVal;
+              // Nothing unsaved here: the server's copy is the truth, whatever this device's clock says.
+              if (hasCloud && cloudVal !== undefined && cloudVal !== null) {
+                result[k] = cloudVal;
                 setLocalTimestamp(k, cloudTs);
                 idbTimestamps[k] = cloudTs;
-                await idbSet(k, safeCloudVal);
-                safeLocalStorageSet(LOCAL_STORAGE_KEY_MAP[k], safeCloudVal);
-                if (k === 'products') {
-                  setAuthenticatedProductsCache(isAuthorizedSession);
-                }
-              } else if (isAuthorizedSession && result[k] !== undefined && (localTs > cloudTs || !hasCloud)) {
-                // Guard: never push unauthenticated/sanitized products or an empty employees list over Cloud
-                if (k === 'employees' && Array.isArray(result.employees) && result.employees.length === 0) {
-                  continue;
-                }
-                if (k === 'products' && !hasAuthenticatedProductsCache() && hasCloud) {
-                  continue;
-                }
-                // Local device has saved edits newer than Cloud OR Cloud is still empty -> push Local to Cloud
-                const pushTs = localTs > 0 ? localTs : Date.now();
-                setLocalTimestamp(k, pushTs);
-                idbTimestamps[k] = pushTs;
-                newerLocalToPush[k] = { updatedAt: pushTs, value: result[k] };
+                await idbSet(k, cloudVal);
+                safeLocalStorageSet(LOCAL_STORAGE_KEY_MAP[k], cloudVal);
               }
             }
 
@@ -764,7 +736,8 @@ export function fetchAllCloudAndLocalState(force = false): Promise<Partial<Recor
               }).catch(() => null);
               if (pushRes && pushRes.status === 401) {
                 clearCloudSession(true);
-              } else if (pushRes && pushRes.ok) {
+              } else if (pushRes && isFinalAnswer(pushRes.status)) {
+                // Saved, or refused for good: either way there is nothing left to send.
                 for (const [k, item] of Object.entries(newerLocalToPush)) {
                   clearKeyDirtyIfUnchanged(k as StoreKey, item.updatedAt);
                 }
@@ -790,7 +763,8 @@ export function fetchAllCloudAndLocalState(force = false): Promise<Partial<Recor
 const pendingCloudTimers: Partial<Record<StoreKey, ReturnType<typeof setTimeout>>> = {};
 
 export function persistStoreKey<T>(key: StoreKey, value: T, immediateCloud = false): void {
-  if (key === 'employees' && Array.isArray(value) && value.length === 0) {
+  if (SERVER_RECORD_KEYS.has(key)) {
+    cacheStoreKey(key, value);
     return;
   }
   const lsKey = LOCAL_STORAGE_KEY_MAP[key];
@@ -803,10 +777,6 @@ export function persistStoreKey<T>(key: StoreKey, value: T, immediateCloud = fal
 
   if (!authKey) {
     return;
-  }
-
-  if (key === 'products') {
-    setAuthenticatedProductsCache(true);
   }
 
   setLocalTimestamp(key, updatedAt);
@@ -831,7 +801,7 @@ export function persistStoreKey<T>(key: StoreKey, value: T, immediateCloud = fal
           clearCloudSession(true);
           return;
         }
-        if (res.ok) {
+        if (isFinalAnswer(res.status)) {
           clearKeyDirtyIfUnchanged(key, updatedAt);
         }
       })
@@ -852,10 +822,7 @@ export function persistStoreKey<T>(key: StoreKey, value: T, immediateCloud = fal
 export async function persistStoreKeyWithAck<T>(
   key: StoreKey,
   value: T
-): Promise<{ savedLocal: boolean; syncedCloud: boolean }> {
-  if (key === 'employees' && Array.isArray(value) && value.length === 0) {
-    return { savedLocal: false, syncedCloud: false };
-  }
+): Promise<{ savedLocal: boolean; syncedCloud: boolean; error?: string }> {
   const lsKey = LOCAL_STORAGE_KEY_MAP[key];
   const updatedAt = Date.now();
   const authKey = getCloudAuthKey();
@@ -865,10 +832,6 @@ export async function persistStoreKeyWithAck<T>(
 
   if (!authKey) {
     return { savedLocal: true, syncedCloud: false };
-  }
-
-  if (key === 'products') {
-    setAuthenticatedProductsCache(true);
   }
 
   setLocalTimestamp(key, updatedAt);
@@ -893,6 +856,11 @@ export async function persistStoreKeyWithAck<T>(
     if (res.ok) {
       clearKeyDirtyIfUnchanged(key, updatedAt);
       return { savedLocal: true, syncedCloud: true };
+    }
+    if (isFinalAnswer(res.status)) {
+      clearKeyDirtyIfUnchanged(key, updatedAt);
+      const data = await res.json().catch(() => null);
+      return { savedLocal: false, syncedCloud: false, error: data?.error || 'Enregistrement refusé par le serveur.' };
     }
   } catch {
     // Saved safely in LocalStorage + IndexedDB and queued via dirtyKeys for next sync
@@ -982,60 +950,6 @@ export async function placeOrderOnServer<T extends { id: string }>(
   safeLocalStorageSet(LOCAL_STORAGE_KEY_MAP.orders, merged);
   await idbSet('orders', merged);
   return { order, orders: merged, acceptance: data.acceptance };
-}
-
-export function persistStoreBatch(batch: Partial<Record<StoreKey, any>>): void {
-  const updatedAt = Date.now();
-  const authKey = getCloudAuthKey();
-  const envelopeBatch: Record<string, { updatedAt: number; value: any }> = {};
-
-  for (const [k, v] of Object.entries(batch) as [StoreKey, any][]) {
-    if (v !== undefined) {
-      if (k === 'employees' && Array.isArray(v) && v.length === 0) {
-        continue;
-      }
-      safeLocalStorageSet(LOCAL_STORAGE_KEY_MAP[k], v);
-      idbSet(k, v);
-      if (authKey) {
-        if (k === 'products') {
-          setAuthenticatedProductsCache(true);
-        }
-        setLocalTimestamp(k, updatedAt);
-        markKeyDirty(k, updatedAt);
-        envelopeBatch[k] = { updatedAt, value: v };
-      }
-    }
-  }
-
-  if (!authKey || Object.keys(envelopeBatch).length === 0) {
-    return;
-  }
-
-  idbGet<Partial<Record<StoreKey, number>>>('_timestamps').then((existing) => {
-    const nextTs = { ...(existing || {}) };
-    for (const k of Object.keys(envelopeBatch) as StoreKey[]) {
-      nextTs[k] = updatedAt;
-    }
-    idbSet('_timestamps', nextTs);
-  });
-
-  fetch(CLOUD_ENDPOINT, {
-    method: 'POST',
-    headers: getCloudAuthHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ batch: envelopeBatch }),
-  })
-    .then((res) => {
-      if (res.status === 401) {
-        clearCloudSession(true);
-        return;
-      }
-      if (res.ok) {
-        for (const k of Object.keys(envelopeBatch) as StoreKey[]) {
-          clearKeyDirtyIfUnchanged(k, updatedAt);
-        }
-      }
-    })
-    .catch(() => {});
 }
 
 /**

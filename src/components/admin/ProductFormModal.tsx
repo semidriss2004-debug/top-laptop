@@ -119,6 +119,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [imageUrlInput, setImageUrlInput] = useState('');
   const [isDraggingImage, setIsDraggingImage] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [descFr, setDescFr] = useState(productToEdit?.description.fr || '');
@@ -357,8 +359,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
 
     const pendingUrl = imageUrlInput.trim();
     const combinedImages = pendingUrl ? [pendingUrl, ...imagesList] : imagesList;
@@ -453,10 +456,18 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       }
     };
 
+    setIsSaving(true);
+    setSaveError('');
+    let result;
     if (productToEdit) {
-      updateProduct(productToEdit.id, payload);
+      result = await updateProduct(productToEdit, payload);
     } else {
-      addProduct(payload);
+      result = await addProduct(payload);
+    }
+    setIsSaving(false);
+    if (!result.ok) {
+      setSaveError(result.error || 'Enregistrement refusé');
+      return;
     }
 
     onClose();
@@ -1254,6 +1265,12 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
           </div>
 
           {/* Actions */}
+          {saveError && (
+            <div role="alert" className="p-3.5 rounded-xl bg-rose-950/80 border border-rose-500/60 text-rose-300 text-xs font-bold">
+              {saveError}
+            </div>
+          )}
+
           <div className="pt-4 border-t border-blue-900/40 flex justify-end gap-3">
             <button
               type="button"
@@ -1264,6 +1281,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
             </button>
             <button
               type="submit"
+              disabled={isSaving}
               className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white font-bold flex items-center gap-2 shadow-[0_0_20px_rgba(0,140,255,0.4)] cursor-pointer"
             >
               <Save className="w-4 h-4" />

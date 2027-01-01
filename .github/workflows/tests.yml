@@ -1,4 +1,4 @@
-# The shop's real checks: type check, build and every file in tests/.
+# The shop's real checks: type check (site and server), build, tests and dependency audit.
 
 name: Tests
 
@@ -26,7 +26,10 @@ jobs:
       - run: npm ci
 
       - name: Type check and build
-        run: npx tsc -b && npx vite build
+        run: npm run typecheck && npx vite build
 
       - name: Tests
-        run: npx --yes tsx@4 --test tests/*.test.ts tests/*.test.mts
+        run: npm test
+
+      - name: Known vulnerabilities in production dependencies
+        run: npm audit --omit=dev --audit-level=high

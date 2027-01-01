@@ -116,6 +116,7 @@ export const DocumentFormModal: React.FC<DocumentFormModalProps> = ({
   const [errors, setErrors] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submittingRef = useRef(false);
+  const savedRevRef = useRef(documentToEdit?.rev);
 
   const payableFactures = useMemo(
     () =>
@@ -131,6 +132,7 @@ export const DocumentFormModal: React.FC<DocumentFormModalProps> = ({
     setErrors([]);
     setIsSubmitting(false);
     submittingRef.current = false;
+    savedRevRef.current = documentToEdit?.rev;
 
     if (documentToEdit) {
       setSelectedOrderId(documentToEdit.orderId || '');
@@ -365,7 +367,7 @@ export const DocumentFormModal: React.FC<DocumentFormModalProps> = ({
     setLines((prev) => prev.filter((_, idx) => idx !== index));
   };
 
-  const handleSave = (issueImmediately: boolean) => {
+  const handleSave = async (issueImmediately: boolean) => {
     if (submittingRef.current) return;
     submittingRef.current = true;
     setIsSubmitting(true);
@@ -417,16 +419,18 @@ export const DocumentFormModal: React.FC<DocumentFormModalProps> = ({
       };
 
       const res = documentToEdit
-        ? updateDraftDocument(documentToEdit.id, payload)
-        : createCommercialDocument(payload, issueImmediately);
+        ? await updateDraftDocument(documentToEdit.id, payload, savedRevRef.current)
+        : await createCommercialDocument(payload, issueImmediately);
 
       if (!res.ok) {
         setErrors(res.errors);
         return;
       }
 
+      // The draft is saved: if issuing it fails, the next try starts from this revision.
+      savedRevRef.current = res.document.rev;
       if (documentToEdit && issueImmediately) {
-        const issued = issueCommercialDocument(res.document.id);
+        const issued = await issueCommercialDocument(res.document.id, res.document.rev);
         if (!issued.ok) {
           setErrors(issued.errors);
           return;

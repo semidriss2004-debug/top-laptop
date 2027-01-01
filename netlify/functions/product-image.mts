@@ -14,7 +14,7 @@ export default async (_req: Request, context: Context): Promise<Response> => {
     const products = unwrapBlobEnvelope(await store.get("products", { type: "json" }));
     const result = resolveProductImage(products, productId, index);
     if (result.kind === "bytes") {
-      return new Response(result.body, {
+      return new Response(result.body as BodyInit, {
         status: 200,
         headers: {
           "Content-Type": result.contentType,

@@ -23,6 +23,7 @@ export const DocumentSettingsPanel: React.FC = () => {
 
   const [form, setForm] = useState<DocumentCompanySettings>(documentSettings);
   const [savedToast, setSavedToast] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [resetYear, setResetYear] = useState<number>(new Date().getFullYear());
   const [resetValues, setResetValues] = useState<Record<CommercialDocType, number>>({
     bl: 0,
@@ -76,10 +77,12 @@ export const DocumentSettingsPanel: React.FC = () => {
     reader.readAsDataURL(file);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateDocumentSettings({
-      ...form,
+    // Numbering counters have their own button and are never part of this form.
+    const { counters: _counters, rev, ...fields } = form;
+    const res = await updateDocumentSettings({
+      ...fields,
       defaultTvaRate: Math.max(0, Math.min(100, Number(form.defaultTvaRate) || 0)),
       timbreRatePercent: Math.max(0, Number(form.timbreRatePercent) || 0),
       timbreMinDZD: Math.max(0, Number(form.timbreMinDZD) || 0),
@@ -90,7 +93,9 @@ export const DocumentSettingsPanel: React.FC = () => {
         facture: (form.prefixes.facture || 'FAC').trim().toUpperCase(),
         receipt: (form.prefixes.receipt || 'REC').trim().toUpperCase(),
       },
-    });
+    }, rev ?? 0);
+    setSaveError(res.ok ? '' : res.error || 'Enregistrement refusé');
+    if (!res.ok) return;
     setSavedToast(true);
     setTimeout(() => setSavedToast(false), 3000);
   };
@@ -489,13 +494,14 @@ export const DocumentSettingsPanel: React.FC = () => {
                     </div>
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={async () => {
                         if (
                           window.confirm(
                             `Définir le compteur ${dt.id.toUpperCase()} (${resetYear}) à ${resetValues[dt.id]} ? Le prochain numéro utilisera le max existant + 1 pour éviter tout doublon.`
                           )
                         ) {
-                          resetDocumentCounter(dt.id, resetYear, resetValues[dt.id]);
+                          const res = await resetDocumentCounter(dt.id, resetYear, resetValues[dt.id]);
+                          setSaveError(res.ok ? '' : res.error || 'Action refusée');
                         }
                       }}
                       className="px-2.5 py-1.5 rounded-lg bg-amber-950/60 hover:bg-amber-900/70 text-amber-300 border border-amber-600/40 font-bold flex items-center gap-1 cursor-pointer"
@@ -510,6 +516,12 @@ export const DocumentSettingsPanel: React.FC = () => {
             })}
           </div>
         </div>
+
+        {saveError && (
+          <div role="alert" className="p-3.5 rounded-xl bg-rose-950/80 border border-rose-500/60 text-rose-300 text-xs font-bold">
+            {saveError}
+          </div>
+        )}
 
         <div className="flex justify-end">
           <button

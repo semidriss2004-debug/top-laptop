@@ -40,9 +40,16 @@ export function officialWilayaCode(code: number, nameFr?: unknown): number {
 export function withOfficialWilayas(saved: unknown): Wilaya[] {
   if (!Array.isArray(saved)) return INITIAL_69_WILAYAS;
   const inactive = new Set<number>();
+  const revisions = new Map<number, number>();
   for (const w of saved) {
-    if (!w || w.isActive !== false || NOT_A_WILAYA[plainName(w.nameFr)]) continue;
-    inactive.add(officialWilayaCode(Number(w.code), w.nameFr));
+    if (!w || NOT_A_WILAYA[plainName(w.nameFr)]) continue;
+    const code = officialWilayaCode(Number(w.code), w.nameFr);
+    if (typeof w.rev === 'number') revisions.set(code, w.rev);
+    if (w.isActive === false) inactive.add(code);
   }
-  return INITIAL_69_WILAYAS.map((w) => (inactive.has(w.code) ? { ...w, isActive: false } : w));
+  return INITIAL_69_WILAYAS.map((w) => {
+    const rev = revisions.get(w.code);
+    if (!inactive.has(w.code) && rev === undefined) return w;
+    return { ...w, ...(inactive.has(w.code) ? { isActive: false } : {}), ...(rev !== undefined ? { rev } : {}) };
+  });
 }

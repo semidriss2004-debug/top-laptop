@@ -46,6 +46,22 @@ import {
 import { checkOrderLimits, recordOrderPlaced, isHoneypotFilled, type LimitStoreLike } from "../lib/orderLimits.mts";
 import { normalizeAlgerianPhone } from "../lib/phone.mts";
 import { findTrackedOrder, publicTrackingView } from "../lib/tracking.mts";
+import { appendActivityLog } from "../lib/activityLog.mts";
+import { handleBackupAction } from "../lib/backupActions.mts";
+import { BACKUP_STORE_NAME, type BackupStore } from "../lib/backups.mts";
+import {
+  canEditDelivery,
+  canEditProducts,
+  companyProblem,
+  handleCatalogAction,
+  productProblem,
+  SERVER_OWNED_PRODUCT_FIELDS,
+  withProfit,
+} from "../lib/catalogOps.mts";
+import { customersView, validateCustomer } from "../lib/customers.mts";
+import { documentSettingsView, handleDocumentAction, reconcileDocumentList } from "../lib/documents.mts";
+import { PUBLIC_READ_KEYS, publicView } from "../lib/publicView.mts";
+import { asRecords, canonical, reconcileList, refuse, revOf, staleRecord, type Rec, type Refusal } from "../lib/records.mts";
 import { casUpdate, CasConflictError, envelopeValue, type CasCapableStore } from "../lib/cas.mts";
 import {
   buildServerOrder,
@@ -76,19 +92,6 @@ const ALLOWED_KEYS = [
   "categories",
 ] as const;
 
-const DOC_TYPES = ["bl", "proforma", "facture", "receipt"] as const;
-
-// Keys that the public storefront may read without an employee session token.
-const PUBLIC_READ_KEYS = new Set<string>([
-  "products",
-  "settings",
-  "wilayas",
-  "deliveryCompanies",
-  "themeSettings",
-  "documentSettings",
-  "categories",
-]);
-
 type AllowedKey = (typeof ALLOWED_KEYS)[number];
 
 function isAllowedKey(key: string): key is AllowedKey {
@@ -100,28 +103,6 @@ interface TimestampedEnvelope {
   value: unknown;
 }
 
-interface DocumentLike {
-  id: string;
-  type: string;
-  number: string;
-  date: string;
-  status: string;
-  customer?: { name?: string; phone?: string };
-  lines?: Array<{
-    productName?: string;
-    quantity?: number;
-    unitPriceDZD?: number;
-    discountDZD?: number;
-  }>;
-  totalDZD?: number;
-  paymentAmountDZD?: number;
-  paymentMethod?: string;
-  linkedFactureId?: string;
-  createdAt?: string;
-  updatedAt?: string;
-  [key: string]: unknown;
-}
-
 interface OrderLike {
   id: string;
   createdAt?: string;
@@ -129,64 +110,6 @@ interface OrderLike {
   statusHistory?: unknown[];
   items?: Array<Record<string, unknown>>;
   [key: string]: unknown;
-}
-
-function validateCommercialDocumentsServer(
-  incomingRaw: unknown,
-  existingRaw?: unknown
-): { ok: true; docs: DocumentLike[] } | { ok: false; error: string } {
-  if (!Array.isArray(incomingRaw)) {
-    return { ok: false, error: "commercialDocuments must be an array" };
-  }
-
-  const docs = incomingRaw as DocumentLike[];
-  const existing = Array.isArray(existingRaw) ? (existingRaw as DocumentLike[]) : [];
-  const existingMap = new Map(existing.map((d) => [d.id, d]));
-  const seenNumbers = new Set<string>();
-
-  for (const doc of docs) {
-    if (!doc || typeof doc !== "object" || typeof doc.id !== "string" || !doc.id.trim()) {
-      return { ok: false, error: "Invalid document ID" };
-    }
-    if (!DOC_TYPES.includes(doc.type as (typeof DOC_TYPES)[number])) {
-      return { ok: false, error: `Invalid document type: ${String(doc.type)}` };
-    }
-    if (typeof doc.number !== "string" || !doc.number.trim()) {
-      return { ok: false, error: "Document number is required" };
-    }
-    const upperNum = doc.number.trim().toUpperCase();
-    if (seenNumbers.has(upperNum)) {
-      return { ok: false, error: `Duplicate document number rejected: ${doc.number}` };
-    }
-    seenNumbers.add(upperNum);
-
-    if (!doc.customer || typeof doc.customer.name !== "string" || !doc.customer.name.trim()) {
-      return { ok: false, error: `Customer name missing on ${doc.number}` };
-    }
-    if (typeof doc.totalDZD !== "number" || !Number.isFinite(doc.totalDZD) || doc.totalDZD < 0) {
-      return { ok: false, error: `Invalid totalDZD on ${doc.number}` };
-    }
-
-    const prev = existingMap.get(doc.id);
-    if (prev && prev.status !== "draft") {
-      if (doc.status === "draft") {
-        return { ok: false, error: `Issued document ${prev.number} cannot revert to draft` };
-      }
-      if (doc.status !== "cancelled") {
-        const linesChanged = JSON.stringify(prev.lines) !== JSON.stringify(doc.lines);
-        const totalChanged = prev.totalDZD !== doc.totalDZD;
-        const customerChanged = JSON.stringify(prev.customer) !== JSON.stringify(doc.customer);
-        if (linesChanged || totalChanged || customerChanged) {
-          return {
-            ok: false,
-            error: `Issued document ${prev.number} cannot be edited. Cancel and re-issue instead.`,
-          };
-        }
-      }
-    }
-  }
-
-  return { ok: true, docs };
 }
 
 function mergeOrdersLists(
@@ -281,22 +204,6 @@ function sanitizeOrdersForRole(
   });
 }
 
-function sanitizePublicAppendedOrder(order: Record<string, unknown>): Record<string, unknown> {
-  const clone: Record<string, unknown> = { ...order };
-  delete clone.totalPurchaseCostDZD;
-  delete clone.netProfitDZD;
-  if (Array.isArray(clone.items)) {
-    clone.items = (clone.items as Record<string, unknown>[]).map((it) => {
-      if (!it || typeof it !== "object") return it;
-      const itClone = { ...it };
-      delete itClone.purchasePriceDZD;
-      delete itClone.assignedLicenseKey;
-      return itClone;
-    });
-  }
-  return clone;
-}
-
 function canPrincipalReadKey(key: AllowedKey, p: AuthenticatedPrincipal): boolean {
   if (PUBLIC_READ_KEYS.has(key)) return true;
   if (p.isSuperAdmin) return true;
@@ -325,6 +232,7 @@ function canPrincipalReadKey(key: AllowedKey, p: AuthenticatedPrincipal): boolea
         hasDocAccess
       );
     case "commercialDocuments":
+    case "documentSettings":
       return hasDocAccess;
     case "customers":
       return perms.has("manage_customers") || hasDocAccess;
@@ -339,133 +247,77 @@ async function authorizeAndReconcileWrite(
   key: AllowedKey,
   incomingValue: unknown,
   store: BlobStoreLike,
-  p: AuthenticatedPrincipal
-): Promise<{ ok: true; value: unknown } | { ok: false; status: number; error: string }> {
+  p: AuthenticatedPrincipal,
+  now: number
+): Promise<{ ok: true; value: unknown } | Refusal> {
   const perms = p.permissions;
+  const iso = new Date(now).toISOString();
   const canViewCosts = p.isSuperAdmin || perms.has("view_costs_profits");
-  const canManageProducts = p.isSuperAdmin || perms.has("manage_products");
-  const hasDocIssueOrView =
-    perms.has("view_documents") ||
-    perms.has("issue_bl") ||
-    perms.has("issue_proforma") ||
-    perms.has("issue_facture") ||
-    perms.has("issue_receipt") ||
-    perms.has("cancel_documents");
+  const stored = async (k: string) => unwrapBlobEnvelope(await store.get(k, { type: "json", consistency: "strong" }));
 
   switch (key) {
     case "employees": {
       const existingEmployees = await readServerEmployees(store);
       const res = reconcileEmployeesWrite(incomingValue, existingEmployees, p);
       if (!res.ok) return res;
+      // Accounts are removed only by employeeDelete, so an old list cannot drop a colleague.
+      const kept = new Set(res.employees.map((e) => e.id));
+      const missing = existingEmployees.filter((e) => !kept.has(e.id)).map((e) => e.id);
+      if (missing.length > 0) return refuse(409, "This staff list is out of date. Nothing was saved.", "STALE_LIST", missing);
       return { ok: true, value: res.employees };
     }
 
     case "products": {
-      if (!p.isSuperAdmin && p.employee.role === "ACCOUNTANT") {
-        return { ok: false, status: 403, error: "Forbidden: accountants cannot modify prices or inventory" };
+      // Stock moves only through orders and adjustStock, so no other role needs this list.
+      if (!canEditProducts(p)) {
+        return refuse(403, "Forbidden: manage_products permission required");
       }
-      const canAdjustStockOnly =
-        !canManageProducts &&
-        (perms.has("manage_inventory") ||
-          perms.has("manage_orders") ||
-          perms.has("manage_delivery"));
-
-      if (!canManageProducts && !canAdjustStockOnly) {
-        return { ok: false, status: 403, error: "Forbidden: manage_products permission required" };
-      }
-      if (!Array.isArray(incomingValue)) {
-        return { ok: false, status: 400, error: "products must be an array" };
-      }
-
-      const existingRaw = unwrapBlobEnvelope(
-        await store.get("products", { type: "json", consistency: "strong" })
-      );
-      const existingList = Array.isArray(existingRaw)
-        ? (existingRaw as Record<string, unknown>[])
-        : [];
-      const existingById = new Map(existingList.map((item) => [String(item.id), item]));
-
-      if (canAdjustStockOnly) {
-        if (incomingValue.length !== existingList.length) {
-          return {
-            ok: false,
-            status: 403,
-            error: "Forbidden: cannot add or delete products without manage_products permission",
-          };
-        }
-        const stockUpdated: Record<string, unknown>[] = [];
-        for (const inc of incomingValue as Record<string, unknown>[]) {
-          const prev = inc && typeof inc === "object" ? existingById.get(String(inc.id)) : undefined;
-          if (!prev) {
-            return {
-              ok: false,
-              status: 403,
-              error: "Forbidden: cannot create unknown product without manage_products permission",
-            };
+      return reconcileList({
+        existing: await stored("products"),
+        incoming: incomingValue,
+        iso,
+        accept: (prev, inc) => {
+          const problem = productProblem(inc);
+          if (problem) return refuse(400, problem, "INVALID_RECORD");
+          const next: Rec = { ...inc };
+          // Stock and the discontinued state are server-owned; a new product keeps its first stock.
+          for (const f of SERVER_OWNED_PRODUCT_FIELDS) {
+            if (prev && f in prev) next[f] = prev[f];
+            else delete next[f];
           }
-          if (
-            inc.priceDZD !== prev.priceDZD ||
-            inc.name !== prev.name ||
-            inc.sku !== prev.sku ||
-            inc.category !== prev.category
-          ) {
-            return {
-              ok: false,
-              status: 403,
-              error: "Forbidden: only stock adjustments are permitted for your role",
-            };
+          if (prev) {
+            next.stock = prev.stock;
+            if (!("createdAt" in next) && "createdAt" in prev) next.createdAt = prev.createdAt;
+            if (!canViewCosts) {
+              for (const f of ["purchasePriceDZD", "profitDZD", "profitMarginPercent"]) {
+                if (f in prev) next[f] = prev[f];
+                else delete next[f];
+              }
+              if (next.priceDZD === prev.priceDZD) return { ok: true, value: next };
+            } else {
+              return { ok: true, value: next };
+            }
           }
-          const newStock = Math.max(0, Number(inc.stock ?? prev.stock) || 0);
-          stockUpdated.push({
-            ...prev,
-            stock: newStock,
-            status: (inc.status as string) || prev.status,
-            updatedAt: new Date().toISOString(),
-          });
-        }
-        return { ok: true, value: stockUpdated };
-      }
-
-      // Caller has `manage_products` (or `SUPER_ADMIN`). If caller lacks `view_costs_profits`,
-      // preserve wholesale purchasePriceDZD from existing cloud records and recalculate profit server-side.
-      if (!canViewCosts) {
-        const reconciled = (incomingValue as Record<string, unknown>[]).map((inc) => {
-          if (!inc || typeof inc !== "object") return inc;
-          const prev = existingById.get(String(inc.id));
-          const preservedPurchase =
-            prev && typeof prev.purchasePriceDZD === "number"
-              ? prev.purchasePriceDZD
-              : Number(inc.purchasePriceDZD) || 0;
-          const salePrice = Number(inc.priceDZD) || 0;
-          const profitDZD = salePrice - preservedPurchase;
-          const profitMarginPercent =
-            salePrice > 0 ? Number(((profitDZD / salePrice) * 100).toFixed(2)) : 0;
-          return {
-            ...inc,
-            purchasePriceDZD: preservedPurchase,
-            profitDZD,
-            profitMarginPercent,
-          };
-        });
-        return { ok: true, value: reconciled };
-      }
-
-      return { ok: true, value: incomingValue };
+          return { ok: true, value: canViewCosts ? next : withProfit(prev, next, false) };
+        },
+      });
     }
 
     case "orders": {
       const allowed =
         p.isSuperAdmin ||
         perms.has("manage_orders") ||
-        perms.has("manage_delivery") ||
-        perms.has("issue_facture") ||
-        perms.has("issue_receipt");
+        perms.has("manage_delivery");
       if (!allowed) {
         return { ok: false, status: 403, error: "Forbidden: manage_orders permission required" };
       }
       const existingOrders = unwrapBlobEnvelope(
         await store.get("orders", { type: "json", consistency: "strong" })
       );
+      const fixed = changedOrderField(existingOrders, incomingValue);
+      if (fixed) {
+        return refuse(403, `Forbidden: the ${fixed.field} of an order cannot be changed`, "ORDER_FIELD_LOCKED", [fixed.id]);
+      }
       return {
         ok: true,
         value: protectServerOrderFields(
@@ -476,52 +328,42 @@ async function authorizeAndReconcileWrite(
     }
 
     case "commercialDocuments": {
-      if (!p.isSuperAdmin && !hasDocIssueOrView) {
-        return { ok: false, status: 403, error: "Forbidden: document permission required" };
-      }
-      const existingDocs = unwrapBlobEnvelope(
-        await store.get("commercialDocuments", { type: "json", consistency: "strong" })
-      );
-      const validation = validateCommercialDocumentsServer(incomingValue, existingDocs);
-      if (!validation.ok) {
-        return { ok: false, status: 400, error: validation.error };
-      }
-      return { ok: true, value: validation.docs };
+      const mayWrite = ["issue_bl", "issue_proforma", "issue_facture", "issue_receipt", "cancel_documents"].some((x) => perms.has(x));
+      if (!p.isSuperAdmin && !mayWrite) return refuse(403, "Forbidden: document permission required");
+      return reconcileDocumentList(await stored("commercialDocuments"), incomingValue, p, iso);
     }
 
     case "documentSettings": {
-      const allowed =
-        p.isSuperAdmin ||
-        perms.has("manage_document_settings") ||
-        perms.has("manage_settings") ||
-        hasDocIssueOrView;
-      if (!allowed) {
-        return {
-          ok: false,
-          status: 403,
-          error: "Forbidden: document settings permission required",
-        };
+      if (!p.isSuperAdmin && !perms.has("manage_document_settings")) {
+        return refuse(403, "Forbidden: manage_document_settings permission required");
       }
+      if (!isPlainObject(incomingValue)) return refuse(400, "documentSettings must be an object", "INVALID_RECORD");
+      const existing = await stored("documentSettings");
+      const prev: Rec = isPlainObject(existing) ? existing : {};
       // RC, NIF, NIS, AI, bank and RIB: Super Admin only (others keep the stored copy).
-      const existingDocSettings = unwrapBlobEnvelope(
-        await store.get("documentSettings", { type: "json", consistency: "strong" })
-      );
-      return {
-        ok: true,
-        value: keepSuperAdminOnlyFields(
-          existingDocSettings,
-          incomingValue,
-          SUPER_ADMIN_ONLY_DOCUMENT_FIELDS,
-          p.isSuperAdmin
-        ),
-      };
+      // Counters change only when a document is created or through documentCounterSet.
+      const next = {
+        ...(keepSuperAdminOnlyFields(prev, incomingValue, SUPER_ADMIN_ONLY_DOCUMENT_FIELDS, p.isSuperAdmin) as Rec),
+        counters: isPlainObject(prev.counters) ? prev.counters : {},
+      } as Rec;
+      if (canonical({ ...next, rev: 0 }) === canonical({ ...prev, rev: 0 })) return { ok: true, value: prev };
+      if (revOf(prev) !== revOf(incomingValue)) return staleRecord("documentSettings");
+      return { ok: true, value: { ...next, rev: revOf(prev) + 1 } };
     }
 
     case "customers": {
       if (!p.isSuperAdmin && !perms.has("manage_customers")) {
-        return { ok: false, status: 403, error: "Forbidden: manage_customers permission required" };
+        return refuse(403, "Forbidden: manage_customers permission required");
       }
-      return { ok: true, value: incomingValue };
+      return reconcileList({
+        existing: await stored("customers"),
+        incoming: incomingValue,
+        iso,
+        accept: (_prev, inc) => {
+          const errors = validateCustomer(inc);
+          return errors.length > 0 ? refuse(400, errors[0], "INVALID_RECORD") : { ok: true, value: inc };
+        },
+      });
     }
 
     case "categories": {
@@ -564,10 +406,28 @@ async function authorizeAndReconcileWrite(
 
     case "wilayas":
     case "deliveryCompanies": {
-      if (!p.isSuperAdmin && !perms.has("manage_delivery") && !perms.has("manage_settings")) {
-        return { ok: false, status: 403, error: "Forbidden: manage_delivery permission required" };
+      if (!canEditDelivery(p)) return refuse(403, "Forbidden: manage_delivery permission required");
+      const existing = await stored(key);
+      if (key === "deliveryCompanies") {
+        return reconcileList({
+          existing: Array.isArray(existing) ? existing : INITIAL_DELIVERY_COMPANIES,
+          incoming: incomingValue,
+          iso,
+          accept: (_prev, inc) => {
+            const problem = companyProblem(inc);
+            return problem ? refuse(400, problem, "INVALID_RECORD") : { ok: true, value: inc };
+          },
+        });
       }
-      return { ok: true, value: incomingValue };
+      if (!Array.isArray(incomingValue)) return refuse(400, "wilayas must be an array", "INVALID_LIST");
+      // The official list is fixed; only the on/off choice can change.
+      return reconcileList({
+        existing: withOfficialWilayas(Array.isArray(existing) ? existing : null),
+        incoming: withOfficialWilayas(incomingValue),
+        idOf: (w) => String(w.code ?? ""),
+        iso,
+        accept: (prev, inc) => ({ ok: true, value: { ...(prev ?? inc), isActive: inc.isActive !== false } }),
+      });
     }
 
     case "inventoryMovements": {
@@ -632,6 +492,8 @@ async function authorizeAndReconcileWrite(
 }
 
 
+const isPlainObject = (v: unknown): v is Rec => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+
 /**
  * Fields the server owns on an existing order. A generic orders write from a
  * staff client can never change them (they are restored from the stored copy).
@@ -645,6 +507,25 @@ const SERVER_OWNED_ORDER_FIELDS = [
   "statusHistory",
 ] as const;
 
+/** What the customer agreed to, and whether it was paid. No generic save may change these. */
+const LOCKED_ORDER_FIELDS = [
+  "customerName", "customerPhone", "subtotalDZD", "deliveryFeeDZD", "discountDZD", "totalDZD", "paymentStatus", "paymentMethod",
+] as const;
+
+function changedOrderField(existingRaw: unknown, incomingRaw: unknown): { id: string; field: string } | null {
+  const byId = new Map(asRecords(existingRaw).map((o) => [String(o.id), o]));
+  const lines = (o: Rec) => canonical(asRecords(o.items).map((it) => [it.productId, it.name, it.priceDZD, it.quantity]));
+  for (const inc of asRecords(incomingRaw)) {
+    const prev = byId.get(String(inc.id));
+    if (!prev) continue;
+    for (const field of LOCKED_ORDER_FIELDS) {
+      if (field in inc && canonical(inc[field] ?? null) !== canonical(prev[field] ?? null)) return { id: String(inc.id), field };
+    }
+    if ("items" in inc && lines(inc) !== lines(prev)) return { id: String(inc.id), field: "items" };
+  }
+  return null;
+}
+
 function protectServerOrderFields(existingRaw: unknown, merged: OrderLike[]): OrderLike[] {
   const existing = Array.isArray(existingRaw) ? (existingRaw as OrderLike[]) : [];
   const byId = new Map(existing.filter((o) => o && typeof o.id === "string").map((o) => [o.id, o]));
@@ -652,36 +533,10 @@ function protectServerOrderFields(existingRaw: unknown, merged: OrderLike[]): Or
     const prev = byId.get(o.id);
     if (!prev) return o;
     const next: OrderLike = { ...o };
+    for (const f of LOCKED_ORDER_FIELDS) if (f in prev) (next as Rec)[f] = (prev as Rec)[f];
     for (const f of SERVER_OWNED_ORDER_FIELDS) {
       if (f in prev) (next as Record<string, unknown>)[f] = (prev as Record<string, unknown>)[f];
       else delete (next as Record<string, unknown>)[f];
-    }
-    return next;
-  });
-}
-
-/**
- * Stock of existing products is owned by the server (order acceptance, cancellation
- * and the adjustStock action). A generic products save keeps the stored stock; only
- * a newly created product takes the stock it was created with.
- */
-function preserveServerStock(existingRaw: unknown, incoming: unknown): unknown {
-  if (!Array.isArray(incoming)) return incoming;
-  const existing = Array.isArray(existingRaw) ? (existingRaw as Record<string, unknown>[]) : [];
-  const byId = new Map(existing.map((p) => [String(p?.id), p]));
-  return (incoming as Record<string, unknown>[]).map((p) => {
-    if (!p || typeof p !== "object") return p;
-    const prev = byId.get(String(p.id));
-    if (!prev) {
-      // New products start on sale; discontinuing goes through productSetDiscontinued.
-      const { discontinued: _d, discontinuedAt: _a, discontinuedBy: _b, ...rest } = p;
-      return rest;
-    }
-    // Stock and the discontinued state are server-owned for existing products.
-    const next: Record<string, unknown> = { ...p, stock: prev.stock };
-    for (const f of ["discontinued", "discontinuedAt", "discontinuedBy", "reactivatedAt"]) {
-      if (f in prev) next[f] = prev[f];
-      else delete next[f];
     }
     return next;
   });
@@ -693,9 +548,10 @@ async function reconcileAndWriteKey(
   key: AllowedKey,
   incomingValue: unknown,
   updatedAt: number,
-  principal: AuthenticatedPrincipal
-): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
-  return casUpdate<{ ok: true } | { ok: false; status: number; error: string }>(
+  principal: AuthenticatedPrincipal,
+  now: number
+): Promise<{ ok: true } | Refusal> {
+  return casUpdate<{ ok: true } | Refusal>(
     store as unknown as CasCapableStore,
     key,
     async (current) => {
@@ -707,15 +563,12 @@ async function reconcileAndWriteKey(
           throw new Error("read-only view");
         },
       };
-      const check = await authorizeAndReconcileWrite(key, incomingValue, view, principal);
+      const check = await authorizeAndReconcileWrite(key, incomingValue, view, principal, now);
       if (!check.ok) return { write: false, result: check };
       if (key === "products") {
         const envelope: Record<string, unknown> =
           current && typeof current === "object" ? { ...(current as Record<string, unknown>) } : {};
-        const value = normalizeProductList(
-          preserveServerStock(envelopeValue(current), check.value),
-          new Date(updatedAt).toISOString()
-        );
+        const value = normalizeProductList(check.value, new Date(now).toISOString());
         // Keep the stock-operation ledger stored alongside the products.
         return { write: true, value: { ...envelope, updatedAt, value }, result: { ok: true } };
       }
@@ -727,27 +580,6 @@ async function reconcileAndWriteKey(
 function listValue<T>(raw: unknown): T[] | null {
   const v = envelopeValue(raw);
   return Array.isArray(v) ? (v as T[]) : null;
-}
-
-async function appendActivityLog(
-  store: CasCapableStore,
-  now: number,
-  entry: { action: string; details: string; targetRecord?: string; principal: AuthenticatedPrincipal }
-): Promise<void> {
-  const record = {
-    id: `log-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-    employeeName: entry.principal.sanitizedEmployee.name,
-    employeeRole: entry.principal.sanitizedEmployee.role,
-    action: entry.action,
-    targetRecord: entry.targetRecord,
-    details: entry.details,
-    timestamp: new Date(now).toISOString(),
-  };
-  await casUpdate<null>(store, "activityLogs", (current) => {
-    const list = envelopeValue(current);
-    const logs = Array.isArray(list) ? (list as Record<string, unknown>[]) : [];
-    return { write: true, value: { updatedAt: now, value: [record, ...logs].slice(0, 500) }, result: null };
-  });
 }
 
 /** The ACCOUNTANT role views finance but never changes prices, stock or inventory. */
@@ -771,7 +603,9 @@ async function handleAuthenticatedAction(
   store: BlobStoreLike,
   principal: AuthenticatedPrincipal,
   headers: Record<string, string>,
-  now: number
+  now: number,
+  env: StoreEnvironment,
+  openBackupStore: () => BackupStore | null
 ): Promise<Response | null> {
   const json = (status: number, payload: unknown) => new Response(JSON.stringify(payload), { status, headers });
   const cas = store as unknown as CasCapableStore;
@@ -781,6 +615,22 @@ async function handleAuthenticatedAction(
   const financeResult = await handleFinanceAction(cas, principal, body, now);
   if (financeResult) {
     return financeResult.ok ? json(200, { ok: true, ...financeResult.data }) : json(financeResult.status, financeResult);
+  }
+
+  const moduleResult =
+    (await handleCatalogAction(cas, principal, body, now)) ??
+    (await handleDocumentAction(cas, principal, body, now)) ??
+    (await handleBackupAction(cas, openBackupStore, principal, body, now, env));
+  if (moduleResult) {
+    if (!moduleResult.ok) return json(moduleResult.status, moduleResult);
+    const { data } = moduleResult;
+    const show = (v: unknown) => sanitizeProducts(v, { includeCosts, includeLicenseKeys });
+    if (data.products) {
+      data.products = show(data.products);
+      if (data.record) data.record = (show([data.record]) as Rec[])[0];
+    }
+    if (data.documentSettings) data.documentSettings = documentSettingsView(data.documentSettings, principal);
+    return json(200, { ok: true, updatedAt: now, ...data });
   }
 
   if (
@@ -825,7 +675,7 @@ async function handleAuthenticatedAction(
   }
 
   if (body.action === "categoriesSave") {
-    const r = await reconcileAndWriteKey(store, "categories", body.categories, now, principal);
+    const r = await reconcileAndWriteKey(store, "categories", body.categories, now, principal, now);
     if (!r.ok) return json(r.status, r);
     const saved = envelopeValue(await store.get("categories", { type: "json", consistency: "strong" }));
     return json(200, { ok: true, categories: saved });
@@ -1106,6 +956,18 @@ export interface StoreDataHandlerDeps {
   now?: () => number;
   /** Tests that place many orders turn the public order limits off. */
   disableOrderLimits?: boolean;
+  backupStore?: BackupStore;
+}
+
+function openBackups(deps: StoreDataHandlerDeps | undefined, env: StoreEnvironment): BackupStore | null {
+  if (deps?.backupStore) return deps.backupStore;
+  // A test that injects the data store never reaches a real backup store.
+  if (deps?.store) return null;
+  try {
+    return getStore({ name: scopedStoreName(BACKUP_STORE_NAME, env), consistency: "strong" }) as unknown as BackupStore;
+  } catch {
+    return null;
+  }
 }
 
 function resolveScopedRateLimitStore(
@@ -1198,7 +1060,16 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
               ? (raw as TimestampedEnvelope)
               : { updatedAt: 1, value: raw };
 
-          if (k === "products") {
+          if (!principal) {
+            data[k] = {
+              updatedAt: envelope.updatedAt,
+              value: publicView(k, k === "products" ? normalizeProductList(envelope.value) : envelope.value),
+            };
+          } else if (k === "documentSettings") {
+            data[k] = { updatedAt: envelope.updatedAt, value: documentSettingsView(envelope.value, principal) };
+          } else if (k === "customers") {
+            data[k] = { updatedAt: envelope.updatedAt, value: customersView(envelope.value, principal) };
+          } else if (k === "products") {
             data[k] = {
               updatedAt: envelope.updatedAt,
               value: sanitizeProducts(normalizeProductList(envelope.value), { includeCosts, includeLicenseKeys }),
@@ -1354,7 +1225,7 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
             );
           }
 
-          await clearAuthRateLimit(clientIp, { rateLimitStore });
+          await clearAuthRateLimit(clientIp, { now, rateLimitStore });
           const { token, expiresAt } = issueSessionToken(matchedEmp, { now, isBootstrap, env });
           const sanitizedSelf = sanitizeEmployeeForClient(matchedEmp);
           const principal: AuthenticatedPrincipal = {
@@ -1409,15 +1280,15 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
         const principal = authResult.principal;
 
         if (body && typeof body.action === "string") {
-          const actionResponse = await handleAuthenticatedAction(body, store, principal, headers, getNow());
+          const actionResponse = await handleAuthenticatedAction(body, store, principal, headers, getNow(), env, () => openBackups(deps, env));
           if (actionResponse) return actionResponse;
         }
 
         if (body && typeof body.key === "string" && isAllowedKey(body.key)) {
           const updatedAt = typeof body.updatedAt === "number" ? body.updatedAt : getNow();
-          const check = await reconcileAndWriteKey(store, body.key, body.value, updatedAt, principal);
+          const check = await reconcileAndWriteKey(store, body.key, body.value, updatedAt, principal, getNow());
           if (!check.ok) {
-            return new Response(JSON.stringify({ ok: false, error: check.error }), {
+            return new Response(JSON.stringify(check), {
               status: check.status,
               headers,
             });
@@ -1434,6 +1305,8 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
 
         if (body && body.batch && typeof body.batch === "object") {
           const now = getNow();
+          const saved: string[] = [];
+          const refused: Record<string, Refusal> = {};
           for (const [k, item] of Object.entries(body.batch as Record<string, unknown>)) {
             if (!isAllowedKey(k) || item === undefined || item === null) continue;
             const isEnvelope =
@@ -1445,13 +1318,14 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
               : { updatedAt: now, value: item };
             const keyUpdatedAt =
               k === "orders" ? Math.max(rawEnvelope.updatedAt || now, now) : rawEnvelope.updatedAt || now;
-            const check = await reconcileAndWriteKey(store, k, rawEnvelope.value, keyUpdatedAt, principal);
-            if (!check.ok) {
-              return new Response(JSON.stringify({ ok: false, error: check.error }), {
-                status: check.status,
-                headers,
-              });
-            }
+            const check = await reconcileAndWriteKey(store, k, rawEnvelope.value, keyUpdatedAt, principal, now);
+            // One refused key does not hold back the others; the answer names each.
+            if (check.ok) saved.push(k);
+            else refused[k] = check;
+          }
+          const first = Object.values(refused)[0];
+          if (first) {
+            return new Response(JSON.stringify({ ...first, saved, refused }), { status: first.status, headers });
           }
 
           return new Response(
@@ -1484,7 +1358,7 @@ export function createStoreDataHandler(deps?: StoreDataHandlerDeps) {
       return new Response(
         JSON.stringify({
           ok: false,
-          error: error instanceof Error ? error.message : "Internal storage error",
+          error: "Internal storage error",
         }),
         { status: 500, headers }
       );

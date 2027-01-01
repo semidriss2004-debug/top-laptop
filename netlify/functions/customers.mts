@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { getStore } from "@netlify/blobs";
 import type { Context } from "@netlify/functions";
 import {
@@ -5,11 +6,15 @@ import {
   evaluateCors,
   type BlobStoreLike,
 } from "../lib/security.mts";
+import { appendActivityLog } from "../lib/activityLog.mts";
+import { casUpdate, CasConflictError, envelopeValue, type CasCapableStore } from "../lib/cas.mts";
+import { customersView, validateCustomer } from "../lib/customers.mts";
+import { reserveDeletion } from "../lib/deletionLimits.mts";
+import { asRecords, bumpRecord, expectedRevOf, refuse, revOf, staleRecord, type Rec, type Refusal } from "../lib/records.mts";
 import { resolveStoreEnvironment, scopedStoreName } from "../lib/environment.mts";
 
 const STORE_NAME = "top-laptop-store";
 const CUSTOMERS_KEY = "customers";
-const ALLOWED_TYPES = new Set(["shop", "company", "institution"]);
 
 interface CustomerLike {
   id: string;
@@ -27,6 +32,7 @@ interface CustomerLike {
   notes?: string;
   createdAt: string;
   updatedAt?: string;
+  rev?: number;
 }
 
 function jsonResponse(
@@ -44,28 +50,6 @@ function jsonResponse(
   });
 }
 
-function validateCustomer(body: Record<string, unknown>): string[] {
-  const errors: string[] = [];
-  if (!body.companyName || typeof body.companyName !== "string" || !body.companyName.trim()) {
-    errors.push("Company / Store Name is required.");
-  }
-  if (!body.contactPerson || typeof body.contactPerson !== "string" || !body.contactPerson.trim()) {
-    errors.push("Contact Person is required.");
-  }
-  if (typeof body.clientType !== "string" || !ALLOWED_TYPES.has(body.clientType)) {
-    errors.push("Invalid clientType.");
-  }
-  if (!body.phone || typeof body.phone !== "string" || !body.phone.trim()) {
-    errors.push("Phone number is required.");
-  }
-  if (body.email && typeof body.email === "string" && body.email.trim()) {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email.trim())) {
-      errors.push("Invalid email address format.");
-    }
-  }
-  return errors;
-}
-
 async function readCustomers(store: BlobStoreLike): Promise<CustomerLike[]> {
   const raw = await store.get(CUSTOMERS_KEY, { type: "json", consistency: "strong" });
   if (Array.isArray(raw)) return raw as CustomerLike[];
@@ -75,8 +59,45 @@ async function readCustomers(store: BlobStoreLike): Promise<CustomerLike[]> {
   return [];
 }
 
-async function saveCustomers(store: BlobStoreLike, customers: CustomerLike[]) {
-  await store.setJSON(CUSTOMERS_KEY, { updatedAt: Date.now(), value: customers });
+type Changed = { ok: true; customer: CustomerLike; customers: CustomerLike[] } | Refusal;
+
+/** Changes the directory with a conditional write; `change` sees the latest list each time. */
+function changeCustomers(
+  store: BlobStoreLike,
+  now: number,
+  change: (list: CustomerLike[], iso: string) => { list: CustomerLike[]; customer: CustomerLike } | Refusal
+): Promise<Changed> {
+  const iso = new Date(now).toISOString();
+  return casUpdate<Changed>(store as unknown as CasCapableStore, CUSTOMERS_KEY, (current) => {
+    const res = change(asRecords(envelopeValue(current)) as unknown as CustomerLike[], iso);
+    if ("ok" in res) return { write: false, result: res };
+    return { write: true, value: { updatedAt: now, value: res.list }, result: { ok: true, customer: res.customer, customers: res.list } };
+  });
+}
+
+/** Finds the customer and refuses a change made from an old copy. */
+function findFresh(list: CustomerLike[], id: string, body: Rec): { idx: number } | Refusal {
+  const idx = list.findIndex((c) => c.id === id);
+  if (idx < 0) return refuse(404, "Customer not found", "NOT_FOUND");
+  return revOf(list[idx]) === expectedRevOf(body) ? { idx } : staleRecord(id);
+}
+
+function customerFields(body: Record<string, unknown>, prev?: CustomerLike): Omit<CustomerLike, "id" | "createdAt"> {
+  const text = (v: unknown, max = 300) => (v ? String(v).trim().slice(0, max) : "");
+  return {
+    companyName: text(body.companyName),
+    contactPerson: text(body.contactPerson),
+    clientType: body.clientType as CustomerLike["clientType"],
+    phone: text(body.phone, 60),
+    email: text(body.email),
+    wilayaCode: Number(body.wilayaCode) || prev?.wilayaCode || 16,
+    wilayaNameFr: text(body.wilayaNameFr || prev?.wilayaNameFr || "16 - Alger"),
+    wilayaNameAr: text(body.wilayaNameAr || prev?.wilayaNameAr || "16 - الجزائر"),
+    address: text(body.address, 1000),
+    nif: text(body.nif),
+    rc: text(body.rc),
+    notes: text(body.notes, 4000),
+  };
 }
 
 export interface CustomersHandlerDeps {
@@ -145,7 +166,7 @@ export function createCustomersHandler(deps?: CustomersHandlerDeps) {
       const targetId = lastSeg && lastSeg !== "customers" ? decodeURIComponent(lastSeg) : null;
 
       if (req.method === "GET") {
-        const customers = await readCustomers(store);
+        const customers = customersView(await readCustomers(store), principal);
         if (targetId) {
           const found = customers.find((c) => c.id === targetId);
           if (!found) return jsonResponse(404, { ok: false, error: "Customer not found" }, cors.headers);
@@ -162,6 +183,18 @@ export function createCustomersHandler(deps?: CustomersHandlerDeps) {
         );
       }
 
+      const answer = async (res: Changed | Refusal, status: number, action: string, label: string): Promise<Response> => {
+        if (!res.ok) return jsonResponse(res.status, res, cors.headers);
+        await appendActivityLog(store as unknown as CasCapableStore, getNow(), {
+          action, details: `${label} ${res.customer.companyName}`, targetRecord: res.customer.id, principal,
+        });
+        return jsonResponse(
+          status,
+          { ok: true, source: "netlify-blobs", id: res.customer.id, customer: res.customer, customers: res.customers },
+          cors.headers
+        );
+      };
+
       if (req.method === "POST") {
         const body = (await req.json()) as Record<string, unknown>;
         const errors = validateCustomer(body);
@@ -169,36 +202,16 @@ export function createCustomersHandler(deps?: CustomersHandlerDeps) {
           return jsonResponse(400, { ok: false, error: errors[0], errors }, cors.headers);
         }
 
-        const customers = await readCustomers(store);
-        const newCustomer: CustomerLike = {
-          id: "cust-" + getNow().toString(36) + "-" + Math.random().toString(36).slice(2, 6),
-          companyName: String(body.companyName).trim(),
-          contactPerson: String(body.contactPerson).trim(),
-          clientType: body.clientType as CustomerLike["clientType"],
-          phone: String(body.phone).trim(),
-          email: body.email ? String(body.email).trim() : "",
-          wilayaCode: Number(body.wilayaCode) || 16,
-          wilayaNameFr: String(body.wilayaNameFr || "16 - Alger"),
-          wilayaNameAr: String(body.wilayaNameAr || "16 - الجزائر"),
-          address: String(body.address || "").trim(),
-          nif: body.nif ? String(body.nif).trim() : "",
-          rc: body.rc ? String(body.rc).trim() : "",
-          notes: body.notes ? String(body.notes).trim() : "",
+        const newCustomer = {
+          id: "cust-" + getNow().toString(36) + "-" + randomBytes(4).toString("hex"),
+          ...customerFields(body),
           createdAt: new Date(getNow()).toISOString(),
-        };
-
-        const nextCustomers = [newCustomer, ...customers];
-        await saveCustomers(store, nextCustomers);
-        return jsonResponse(
-          201,
-          {
-            ok: true,
-            source: "netlify-blobs",
-            customer: newCustomer,
-            customers: nextCustomers,
-          },
-          cors.headers
-        );
+        } as CustomerLike;
+        const res = await changeCustomers(store, getNow(), (list, iso) => {
+          const customer = bumpRecord(null, newCustomer as unknown as Rec, iso) as unknown as CustomerLike;
+          return { list: [customer, ...list], customer };
+        });
+        return answer(res, 201, "CUSTOMER_CREATE", "Ajout du client");
       }
 
       if (req.method === "PUT" && targetId) {
@@ -207,71 +220,44 @@ export function createCustomersHandler(deps?: CustomersHandlerDeps) {
         if (errors.length > 0) {
           return jsonResponse(400, { ok: false, error: errors[0], errors }, cors.headers);
         }
-
-        const customers = await readCustomers(store);
-        const idx = customers.findIndex((c) => c.id === targetId);
-        if (idx === -1) {
-          return jsonResponse(404, { ok: false, error: "Customer not found" }, cors.headers);
-        }
-
-        const updated: CustomerLike = {
-          ...customers[idx],
-          companyName: String(body.companyName).trim(),
-          contactPerson: String(body.contactPerson).trim(),
-          clientType: body.clientType as CustomerLike["clientType"],
-          phone: String(body.phone).trim(),
-          email: body.email ? String(body.email).trim() : "",
-          wilayaCode: Number(body.wilayaCode) || customers[idx].wilayaCode || 16,
-          wilayaNameFr: String(body.wilayaNameFr || customers[idx].wilayaNameFr || ""),
-          wilayaNameAr: String(body.wilayaNameAr || customers[idx].wilayaNameAr || ""),
-          address: String(body.address || "").trim(),
-          nif: body.nif ? String(body.nif).trim() : "",
-          rc: body.rc ? String(body.rc).trim() : "",
-          notes: body.notes ? String(body.notes).trim() : "",
-          updatedAt: new Date(getNow()).toISOString(),
-        };
-
-        const nextCustomers = [...customers];
-        nextCustomers[idx] = updated;
-        await saveCustomers(store, nextCustomers);
-        return jsonResponse(
-          200,
-          {
-            ok: true,
-            source: "netlify-blobs",
-            customer: updated,
-            customers: nextCustomers,
-          },
-          cors.headers
-        );
+        const res = await changeCustomers(store, getNow(), (list, iso) => {
+          const found = findFresh(list, targetId, body);
+          if ("ok" in found) return found;
+          const prev = list[found.idx];
+          const customer = bumpRecord(prev as unknown as Rec, { ...prev, ...customerFields(body, prev) }, iso) as unknown as CustomerLike;
+          const next = [...list];
+          next[found.idx] = customer;
+          return { list: next, customer };
+        });
+        return answer(res, 200, "CUSTOMER_UPDATE", "Mise à jour du client");
       }
 
       if (req.method === "DELETE" && targetId) {
-        const customers = await readCustomers(store);
-        if (!customers.some((c) => c.id === targetId)) {
-          return jsonResponse(404, { ok: false, error: "Customer not found" }, cors.headers);
-        }
-        const nextCustomers = customers.filter((c) => c.id !== targetId);
-        await saveCustomers(store, nextCustomers);
-        return jsonResponse(
-          200,
-          {
-            ok: true,
-            source: "netlify-blobs",
-            id: targetId,
-            customers: nextCustomers,
-          },
-          cors.headers
-        );
+        // One customer per request; the revision comes in the query because DELETE has no body.
+        const body: Rec = { expectedRev: Number(url.searchParams.get("expectedRev") || 0) };
+        const before = findFresh(await readCustomers(store), targetId, body);
+        if ("ok" in before) return answer(before, 200, "", "");
+        const slot = await reserveDeletion(store as unknown as CasCapableStore, principal, "customer", getNow());
+        if (!slot.ok) return answer(slot, 200, "", "");
+        const res = await changeCustomers(store, getNow(), (list) => {
+          const found = findFresh(list, targetId, body);
+          if ("ok" in found) return found;
+          return { list: list.filter((c) => c.id !== targetId), customer: list[found.idx] };
+        });
+        return answer(res, 200, "CUSTOMER_DELETE", "Suppression du client");
       }
 
       return jsonResponse(405, { ok: false, error: "Method not allowed" }, cors.headers);
     } catch (error) {
+      if (error instanceof CasConflictError) {
+        return jsonResponse(409, { ok: false, code: "CONFLICT", error: error.message }, cors.headers);
+      }
+      console.error("customers API error:", error);
       return jsonResponse(
         500,
         {
           ok: false,
-          error: error instanceof Error ? error.message : "Database error",
+          error: "Database error",
         },
         cors.headers
       );
