@@ -8,6 +8,7 @@ import type {
 import { getEffectiveSiteConfig } from '../config/siteConfig';
 import { getCategoryLabel } from './productRecommendations';
 import { buildProductSlug } from './productRouting';
+import { brandLabel } from './productClaims';
 import { isOrderable } from './stockAvailability';
 
 export const SITE_ORIGIN = 'https://www.toplaptop.store';
@@ -448,6 +449,8 @@ export interface SeoInput {
   language: Language;
   settings?: Partial<StoreSettings> | null;
   deliveryCompanies?: DeliveryCompany[];
+  /** A plain text page (returns, terms, privacy). */
+  page?: { title: string; description: string; path: string; noindex: boolean } | null;
   isNotFound?: boolean;
   isAdminView?: boolean;
   isPrivateOverlay?: boolean;
@@ -482,6 +485,7 @@ export function buildSeoHead(input: SeoInput): SeoHead {
     language,
     settings,
     deliveryCompanies,
+    page = null,
     isNotFound = false,
     isAdminView = false,
     isPrivateOverlay = false,
@@ -555,6 +559,7 @@ export function buildSeoHead(input: SeoInput): SeoHead {
     ogImageAlt = product.name;
     pageType = 'product';
 
+    const brand = brandLabel(product);
     const canonicalUrl = absoluteUrl(path);
     const prodCatLabel = getCategoryLabel(product.category, language);
 
@@ -569,10 +574,7 @@ export function buildSeoHead(input: SeoInput): SeoHead {
         ? { gtin13: product.barcode.trim() }
         : {}),
       ...(productPublicImages.length > 0 ? { image: productPublicImages } : {}),
-      brand: {
-        '@type': 'Brand',
-        name: product.brand,
-      },
+      ...(brand ? { brand: { '@type': 'Brand', name: brand } } : {}),
       category: prodCatLabel,
       itemCondition:
         product.condition === 'new'
@@ -627,7 +629,7 @@ export function buildSeoHead(input: SeoInput): SeoHead {
       toOpenGraphAvailability(product)
     );
     setMeta('property', 'product:condition', product.condition === 'new' ? 'new' : 'used');
-    setMeta('property', 'product:brand', product.brand);
+    setMeta('property', 'product:brand', brand);
   } else {
     setMeta('property', 'product:price:amount', null);
     setMeta('property', 'product:price:currency', null);
@@ -734,10 +736,17 @@ export function buildSeoHead(input: SeoInput): SeoHead {
     }
   }
 
+  if (page && !product && !isNotFound) {
+    title = `${page.title} | ${brandName}`;
+    description = page.description;
+    path = page.path;
+  }
+
   const canonical = absoluteUrl(path);
+  const hidden = isNotFound || Boolean(page?.noindex);
   const robotsPolicy = isAdminView || isPrivateOverlay
     ? 'noindex,nofollow'
-    : isNotFound
+    : hidden
     ? 'noindex,follow'
     : INDEXABLE_ROBOTS;
 
@@ -746,7 +755,7 @@ export function buildSeoHead(input: SeoInput): SeoHead {
   setMeta(
     'name',
     'googlebot',
-    isAdminView || isPrivateOverlay || isNotFound ? robotsPolicy : 'index,follow,max-image-preview:large'
+    isAdminView || isPrivateOverlay || hidden ? robotsPolicy : 'index,follow,max-image-preview:large'
   );
 
   // Open Graph

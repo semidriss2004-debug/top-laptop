@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useMemo, useRef, useEffect } from 'react';
 import { CATEGORY_ICONS, accentOf } from './components/categoryVisuals';
 import { readAdminViewState, saveAdminViewState, clearAdminViewState } from './utils/adminViewState';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
@@ -16,13 +16,14 @@ import { OrderConfirmationModal } from './components/OrderConfirmationModal';
 import { OrderTrackingModal } from './components/OrderTrackingModal';
 import { ContactModal } from './components/ContactModal';
 import { AdminLoginModal } from './components/admin/AdminLoginModal';
-import { AdminDashboard } from './components/admin/AdminDashboard';
 import { Footer } from './components/Footer';
 import { Product, Order } from './types';
 import { trackPageView } from './utils/metaPixel';
 import {
   buildCategoryUrl,
+  buildPolicyUrl,
   getCategoryParamFromLocation,
+  getPolicyFromLocation,
   getProductParamFromLocation,
   isUnknownLocationPath,
   pushCategoryRoute,
@@ -49,8 +50,27 @@ import { NotFoundPage } from './components/NotFoundPage';
 import { ProductUnavailable } from './components/ProductUnavailable';
 import { onCategoriesChange } from './utils/categoryRegistry';
 import { isPlainLeftClick } from './utils/linkClick';
+import { PolicyPage } from './components/PolicyPage';
+import { POLICIES, POLICIES_CONFIRMED, type PolicyId } from './data/policies';
 import { categoriesWithProducts } from './utils/storefront';
 import { INITIAL_PRODUCTS } from './data/initialProducts';
+
+const ADMIN_RELOAD_KEY = 'top_laptop_admin_reload';
+
+// The admin panel is a large download that customers never need. A tab left open
+// across a deploy asks for a file that is gone: reload once to get the new one.
+const AdminDashboard = lazy(async () => {
+  try {
+    const module = await import('./components/admin/AdminDashboard');
+    sessionStorage.removeItem(ADMIN_RELOAD_KEY);
+    return { default: module.AdminDashboard };
+  } catch (error) {
+    if (sessionStorage.getItem(ADMIN_RELOAD_KEY)) throw error;
+    sessionStorage.setItem(ADMIN_RELOAD_KEY, '1');
+    window.location.reload();
+    return new Promise<never>(() => {});
+  }
+});
 
 type SortOption = 'default' | 'newest' | 'price_asc' | 'price_desc' | 'promo';
 
@@ -105,6 +125,7 @@ const StorefrontContent: React.FC = () => {
   const [routeProductParam, setRouteProductParam] = useState<string | null>(() =>
     getProductParamFromLocation()
   );
+  const [policy, setPolicy] = useState<PolicyId | null>(() => getPolicyFromLocation());
   const [isUnknownRoute, setIsUnknownRoute] = useState<boolean>(() => isUnknownLocationPath());
   // An unknown address may be a category that is still loading from the cloud:
   // wait a moment before showing "page not found".
@@ -152,6 +173,7 @@ const StorefrontContent: React.FC = () => {
       const prodParam = getProductParamFromLocation();
       setRouteProductParam(prodParam);
       setIsUnknownRoute(isUnknownLocationPath());
+      setPolicy(getPolicyFromLocation());
       if (!prodParam) {
         const catParam = getCategoryParamFromLocation();
         setSelectedCategoryState(catParam || 'all');
@@ -223,6 +245,14 @@ const StorefrontContent: React.FC = () => {
       language,
       settings,
       deliveryCompanies,
+      page: policy
+        ? {
+            title: POLICIES[policy][language].title,
+            description: POLICIES[policy][language].description,
+            path: buildPolicyUrl(policy),
+            noindex: !POLICIES_CONFIRMED,
+          }
+        : null,
       isNotFound,
       isAdminView: Boolean(isAdminViewOpen && isAdminAuthenticated),
       isPrivateOverlay,
@@ -232,6 +262,7 @@ const StorefrontContent: React.FC = () => {
     products,
     selectedCategory,
     routeProductParam,
+    policy,
     isUnknownRoute,
     isUnknownSettled,
     isProductPending,
@@ -381,7 +412,11 @@ const StorefrontContent: React.FC = () => {
   };
 
   if (isAdminViewOpen && isAdminAuthenticated) {
-    return <AdminDashboard onBackToStore={() => setIsAdminViewOpen(false)} />;
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-[#030A14]" aria-busy="true" />}>
+        <AdminDashboard onBackToStore={() => setIsAdminViewOpen(false)} />
+      </Suspense>
+    );
   }
 
   // Quick Department Cards (categories marked "featured" in the admin panel)
@@ -496,6 +531,8 @@ const StorefrontContent: React.FC = () => {
         ) : (
           <NotFoundPage kind="product" onGoHome={handleGoHome} />
         )
+      ) : policy ? (
+        <PolicyPage policy={policy} />
       ) : isUnknownRoute ? (
         isUnknownSettled ? (
           <NotFoundPage kind="page" onGoHome={handleGoHome} />
@@ -505,15 +542,17 @@ const StorefrontContent: React.FC = () => {
       ) : (
         <>
           {/* Entry screen: what the shop sells, one product, order button */}
-          <Hero
-            isLoading={isShowingDemoCatalogue}
-            onScrollToCatalog={scrollToCatalog}
-            onSelectProduct={handleOpenProductPage}
-            onOrderProduct={(prod) => {
-              addToCart(prod, 1);
-              setIsCheckoutOpen(true);
-            }}
-          />
+          {selectedCategory === 'all' && (
+            <Hero
+              isLoading={isShowingDemoCatalogue}
+              onScrollToCatalog={scrollToCatalog}
+              onSelectProduct={handleOpenProductPage}
+              onOrderProduct={(prod) => {
+                addToCart(prod, 1);
+                setIsCheckoutOpen(true);
+              }}
+            />
+          )}
 
           {/* Visual Department Bento Grid */}
           {/* On phones the header ribbon and the entry screen already list the categories. */}
@@ -572,7 +611,9 @@ const StorefrontContent: React.FC = () => {
                   <span>{settings.storeName || t('brandName')}</span>
                 </div>
                 <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-                  {language === 'ar' ? 'كتالوج المنتجات المتوفرة' : 'Catalogue & Disponibilités'}
+                  {selectedCategory !== 'all'
+                    ? getCategoryLabel(selectedCategory, language)
+                    : language === 'ar' ? 'كتالوج المنتجات المتوفرة' : 'Catalogue & Disponibilités'}
                 </h2>
               </div>
 
@@ -634,7 +675,7 @@ const StorefrontContent: React.FC = () => {
                     onClick={() => setSelectedCategory('all')}
                     className="px-2.5 py-1 rounded-full bg-blue-950/80 border border-cyan-500/40 text-cyan-300 text-xs flex items-center gap-1.5 cursor-pointer"
                   >
-                    <span>{selectedCategory}</span>
+                    <span>{getCategoryLabel(selectedCategory, language)}</span>
                     <X className="w-3 h-3" />
                   </button>
                 )}

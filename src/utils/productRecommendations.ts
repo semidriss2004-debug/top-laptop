@@ -99,7 +99,8 @@ export function getSmartAccessories(
       if (isMainComputer) {
         return ACCESSORY_POOL_CATEGORIES.has(candidate.category) || candidate.priceDZD <= mainProduct.priceDZD * 0.35;
       }
-      return ACCESSORY_POOL_CATEGORIES.has(candidate.category);
+      // An extra costs at most half the product: a second projector is not an accessory
+      return ACCESSORY_POOL_CATEGORIES.has(candidate.category) && candidate.priceDZD <= mainProduct.priceDZD / 2;
     })
     .map((candidate) => {
       let score = 0;
